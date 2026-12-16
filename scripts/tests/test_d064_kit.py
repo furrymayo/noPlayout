@@ -242,12 +242,9 @@ class D064Tests(unittest.TestCase):
     def test_offline_probe_timeout_is_unknown_not_confirmed(self):
         from unittest.mock import patch
         import subprocess
-        for code, expected in ((0, True), (10, False), (11, False), (2, None)):
-            with patch.object(kit.subprocess, "run", return_value=Mock(returncode=code)) as run:
-                self.assertIs(kit.reachable("example.com", 443), expected)
-                self.assertEqual(run.call_args.kwargs["timeout"], 3)
+        addresses = [(kit.socket.AF_INET, kit.socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))]
         with patch.object(kit.subprocess, "run", side_effect=subprocess.TimeoutExpired("probe", 3)):
-            self.assertIsNone(kit.reachable("example.com", 443))
+            self.assertEqual(kit.tcp_probe(addresses)["result"], "timeout-unknown")
 
     def test_health_diagnostics_exclude_pre_cue_records(self):
         rows = [{"mono": 12, "events": [{"atUtcMs": 999, "text": "old K2g"},
@@ -282,20 +279,390 @@ class D064Tests(unittest.TestCase):
         xtask = (ROOT / "crates/xtask/src/main.rs").read_text()
         self.assertIn('"lib/d064-kit.py"', xtask)
 
-    def test_offline_retries_once_and_never_accepts_unknown(self):
-        for observations, expected, calls in [([False], True, 1),
-                                               ([True, False], True, 2),
-                                               ([True, True], False, 2),
-                                               ([None, None], False, 2)]:
-            prompt, check = Mock(), Mock(side_effect=observations)
-            result = kit.confirm_offline(False, prompt, check)
-            self.assertIs(result, expected)
-            self.assertEqual(check.call_count, calls)
-            self.assertEqual(prompt.call_count, calls)
-        prompt, check = Mock(), Mock()
-        self.assertEqual(kit.confirm_offline(True, prompt, check), "skipped (dry run)")
+    def test_offline_dry_run_never_prompts_or_accepts(self):
+        prompt, poll = Mock(), Mock()
+        record = {"tries": [], "accepted": False}
+        self.assertEqual(kit.confirm_offline(True, prompt, poll, record, "example.com"), "skipped (dry run)")
         prompt.assert_not_called()
-        check.assert_not_called()
+        poll.assert_not_called()
+        self.assertFalse(record["accepted"])
+
+
+class OfflineProbeTests(unittest.TestCase):
+    def test_errno_classes_and_aggregate_fail_closed(self):
+        import errno
+        self.assertTrue(callable(getattr(kit, "connection_outcome", None)), "missing errno classifier")
+        for name in ("ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "EADDRNOTAVAIL"):
+            self.assertEqual(kit.connection_outcome(getattr(errno, name)), "unreachable")
+        for code in (None, errno.ECONNREFUSED, errno.ECONNRESET):
+            self.assertEqual(kit.connection_outcome(code), "reachable")
+        for code in (errno.ETIMEDOUT, errno.EACCES, -1):
+            self.assertEqual(kit.connection_outcome(code), "timeout-unknown")
+        for outcomes, expected in ((["unreachable"] * 2, "unreachable"),
+                                   (["unreachable", "reachable"], "reachable"),
+                                   (["timeout-unknown", "reachable"], "reachable"),
+                                   (["unreachable", "timeout-unknown"], "timeout-unknown"),
+                                   ([], "timeout-unknown")):
+            self.assertEqual(kit.probe_outcome([{"outcome": x} for x in outcomes]), expected)
+
+    def test_child_timeout_crash_and_bad_output_never_mean_offline(self):
+        import subprocess
+        from unittest.mock import patch
+        addresses = [(kit.socket.AF_INET, kit.socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))]
+        self.assertTrue(callable(getattr(kit, "tcp_probe", None)), "missing cached TCP probe")
+        for failure in (subprocess.TimeoutExpired("probe", 3), OSError("private"),
+                        Mock(returncode=1, stdout="private"), Mock(returncode=0, stdout="bad"),
+                        Mock(returncode=0, stdout='["malformed-row"]')):
+            with self.subTest(failure=type(failure).__name__), patch.object(kit.subprocess, "run") as run:
+                if isinstance(failure, Exception):
+                    run.side_effect = failure
+                else:
+                    run.return_value = failure
+                result = kit.tcp_probe(addresses)
+                self.assertEqual(result["result"], "timeout-unknown")
+                self.assertEqual(run.call_args.kwargs["timeout"], 3)
+                self.assertNotIn("192.0.2.1", str(result))
+
+    def test_children_record_errno_not_addresses_and_dns_error_name(self):
+        import errno
+        import socket
+        from unittest.mock import patch
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))]
+        for code in (None, errno.ENETUNREACH, errno.ETIMEDOUT, errno.ECONNREFUSED, errno.ECONNRESET):
+            sock = Mock()
+            sock.__enter__ = Mock(return_value=sock)
+            sock.__exit__ = Mock(return_value=False)
+            if code is not None:
+                sock.connect.side_effect = OSError(code, "private address detail")
+            with patch.object(kit.socket, "socket", return_value=sock):
+                rows = kit.tcp_probe_child(addresses)
+            self.assertEqual(rows[0]["outcome"], kit.connection_outcome(code))
+            self.assertEqual(rows[0]["errno"], errno.errorcode[code] if code is not None else None)
+            self.assertNotIn("192.0.2", str(rows))
+            self.assertNotIn("private", str(rows))
+        with patch.object(kit.socket, "getaddrinfo", side_effect=socket.gaierror(socket.EAI_AGAIN, "private")):
+            self.assertEqual(kit.resolve_child("example.com", 443), {"addresses": [], "dns": "failed:EAI_AGAIN"})
+        with patch.object(kit.socket, "getaddrinfo", return_value=addresses * 2):
+            self.assertEqual(kit.resolve_child("example.com", 443), {"addresses": addresses, "dns": "resolved"})
+
+    def test_resolution_is_bounded_and_addresses_stay_only_in_memory(self):
+        import json
+        import subprocess
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "resolve_addresses", None)), "missing bounded address cache")
+        address = [2, 1, 6, "", ["192.0.2.1", 443]]
+        with patch.object(kit.subprocess, "run", return_value=Mock(returncode=0, stdout=json.dumps({"addresses": [address], "dns": "resolved"}))) as run:
+            cached, dns = kit.resolve_addresses("example.com", 443)
+            self.assertEqual(cached, [address])
+            self.assertEqual(dns, "resolved")
+            self.assertEqual(run.call_args.kwargs["timeout"], 3)
+        with patch.object(kit.subprocess, "run", side_effect=subprocess.TimeoutExpired("dns", 3)):
+            self.assertEqual(kit.resolve_addresses("example.com", 443), ([], "timeout"))
+        with patch.object(kit.subprocess, "run", return_value=Mock(returncode=0, stdout='{"addresses": [], "dns": "failed:EAI_AGAIN"}')):
+            self.assertEqual(kit.resolve_addresses("example.com", 443), ([], "failed:EAI_AGAIN"))
+
+
+class InterfaceTests(unittest.TestCase):
+    IFCONFIG = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+    inet 192.0.2.2 netmask 0xff000000
+    inet6 2001:db8::2 prefixlen 64
+    ether 02:00:00:00:00:02
+en0: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+    status: active
+en1: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+    status: active
+en11: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+    status: active
+utun1: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
+"""
+    ROUTES4 = """Routing tables
+
+Internet:
+Destination        Gateway            Flags        Netif Expire
+default            192.0.2.1           UGScg        en0
+default            192.0.2.1           UGScIg       en1
+default            link#7             UCSIg        utun1
+192.0.2/24         link#4             UCS          en0
+"""
+    ROUTES6 = """Routing tables
+
+Internet6:
+Destination        Gateway            Flags        Netif Expire
+default            2001:db8::1%utun1  UGcIg        utun1
+"""
+    PORTS = """Hardware Port: Ethernet
+Device: en0
+Ethernet Address: 02:00:00:00:00:02
+
+Hardware Port: Wi-Fi
+Device: en1
+Ethernet Address: 02:00:00:00:00:03
+
+Hardware Port: Pro
+Device: en11
+Ethernet Address: 02:00:00:00:00:04
+
+VLAN Configurations
+===================
+"""
+
+    def snapshot(self, ifconfig=None, routes4=None, routes6=None, errors=None):
+        self.assertTrue(callable(getattr(kit, "interface_state", None)), "missing pure interface snapshot")
+        return kit.interface_state(self.IFCONFIG if ifconfig is None else ifconfig,
+                                   self.ROUTES4 if routes4 is None else routes4,
+                                   self.ROUTES6 if routes6 is None else routes6,
+                                   self.PORTS, {"en1": "On"}, errors or [])
+
+    def test_mini_shaped_active_and_scoped_defaults_are_paths_not_pro_or_utun(self):
+        snap = self.snapshot()
+        self.assertEqual(snap["signal"], "online")
+        self.assertEqual(snap["onlinePaths"], ["en0", "en1"])
+        rows = {r["name"]: r for r in snap["interfaces"]}
+        self.assertEqual(rows["en1"]["port"], "Wi-Fi")
+        self.assertEqual(rows["en11"]["defaultRoute"], {"v4": False, "v6": False})
+        self.assertTrue(rows["utun1"]["defaultRoute"]["v6"])
+
+    def test_utun_only_and_inactive_stale_defaults_are_offline(self):
+        inactive = self.IFCONFIG.replace("status: active", "status: inactive")
+        self.assertEqual(self.snapshot(ifconfig=inactive)["signal"], "offline")
+        v4 = self.ROUTES4.replace("UGScg        en0", "UGScg        utun1").replace("UGScIg       en1", "UGScIg       utun1")
+        self.assertEqual(self.snapshot(routes4=v4)["signal"], "offline")
+
+    def test_statusless_requires_both_up_and_running(self):
+        text = self.IFCONFIG.replace("    status: active\n", "")
+        self.assertEqual(self.snapshot(ifconfig=text)["onlinePaths"], ["en0", "en1"])
+        self.assertEqual(self.snapshot(ifconfig=text.replace("UP,BROADCAST,RUNNING", "UP,BROADCAST"))["signal"], "offline")
+
+    def test_command_errors_or_unparseable_output_are_unknown_even_with_a_path(self):
+        self.assertEqual(self.snapshot(errors=["netstat inet6: timeout"])["signal"], "unknown")
+        for key in ("ifconfig", "routes4", "routes6"):
+            with self.subTest(key=key):
+                self.assertEqual(self.snapshot(**{key: "bad private output"})["signal"], "unknown")
+        self.assertEqual(kit.interface_state(self.IFCONFIG, self.ROUTES4, self.ROUTES6,
+                                            "bad", {}, [])["signal"], "unknown")
+
+    def test_partial_route_table_corruption_cannot_be_treated_as_offline(self):
+        inactive = self.IFCONFIG.replace("status: active", "status: inactive")
+        malformed = self.ROUTES4 + "truncated-private-route-row\n"
+        self.assertEqual(self.snapshot(ifconfig=inactive, routes4=malformed)["signal"], "unknown")
+
+    def test_collector_only_runs_read_only_commands_and_records_each_failure(self):
+        import subprocess
+        from unittest.mock import patch
+        fixtures = {("/sbin/ifconfig", "-a"): self.IFCONFIG,
+                    ("/usr/sbin/netstat", "-rn", "-f", "inet"): self.ROUTES4,
+                    ("/usr/sbin/netstat", "-rn", "-f", "inet6"): self.ROUTES6,
+                    ("/usr/sbin/networksetup", "-listallhardwareports"): self.PORTS,
+                    ("/usr/sbin/networksetup", "-getairportpower", "en1"): "Wi-Fi Power (en1): On\n"}
+        for broken in (None,) + tuple(fixtures):
+            def run(argv, **kwargs):
+                self.assertEqual(kwargs["timeout"], 3)
+                self.assertEqual(kwargs["env"]["LC_ALL"], "C")
+                key = tuple(argv)
+                self.assertIn(key, fixtures)
+                if key == broken:
+                    raise subprocess.TimeoutExpired("private argv", 3)
+                return Mock(returncode=0, stdout=fixtures[key])
+            with self.subTest(broken=broken), patch.object(kit.subprocess, "run", side_effect=run):
+                snap = kit.interface_snapshot()
+            self.assertEqual(snap["signal"], "online" if broken is None else "unknown")
+            self.assertNotIn("private argv", str(snap))
+            self.assertNotIn("192.0.2", str(snap))
+
+    def test_snapshot_has_no_addresses_and_existing_evidence_scan_accepts_it(self):
+        import json
+        import tempfile
+        snap = self.snapshot()
+        text = json.dumps(snap)
+        for token in ("192.0.2", "2001:db8", "02:00:00", "link#"):
+            self.assertNotIn(token, text)
+        self.assertEqual(kit.scanner.findings(text.encode(), []), [])
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "d064.json"
+            kit.write_result(path, {"offlineCheck": {"baseline": {"interfaces": snap}}}, [])
+            self.assertEqual(json.loads(path.read_text())["offlineCheck"]["baseline"]["interfaces"], snap)
+
+
+class OfflineConfirmationTests(unittest.TestCase):
+    class Clock:
+        now = 0.0
+
+        def sleep(self, seconds):
+            self.now += seconds
+
+    @staticmethod
+    def poll(probe="unreachable", signal="offline", wifi=False):
+        return {"atUtcMs": 123, "probe": {"result": probe, "perAddress": [], "dns": "timeout", "elapsedMs": 1},
+                "interfaces": {"signal": signal, "onlinePaths": ["en1"] if wifi else [],
+                               "wifiPower": {"en1": "On" if wifi else "Off"},
+                               "interfaces": [{"name": "en1", "port": "Wi-Fi"}],
+                               "errors": ["ifconfig: timeout"] if signal == "unknown" else []}}
+
+    def confirm(self, poll, record, prompt=None, emit=None):
+        clock = self.Clock()
+        return kit.confirm_offline(False, prompt or Mock(), poll, record, "example.com",
+                                   emit=emit or Mock(), clock=lambda: clock.now, sleep=clock.sleep)
+
+    def test_accepts_only_both_signals_and_stops_polling_early(self):
+        record = {"tries": [], "accepted": False}
+        poll = Mock(side_effect=[self.poll("reachable", "online"), self.poll()])
+        self.assertIs(self.confirm(poll, record), True)
+        self.assertTrue(record["accepted"])
+        self.assertEqual(len(record["tries"]), 1)
+        self.assertEqual(len(record["tries"][0]["polls"]), 2)
+        self.assertEqual(poll.call_count, 2)
+        record = {"tries": [], "accepted": False}
+        poll = Mock(return_value=self.poll())
+        self.assertIs(self.confirm(poll, record), True)
+        self.assertEqual(poll.call_count, 1)
+
+    def test_wifi_on_first_try_then_off_second_names_port_and_allows_retry(self):
+        record, prompt, emit = {"tries": [], "accepted": False}, Mock(), Mock()
+        poll = Mock(side_effect=[self.poll("reachable", "online", True)] * 10 + [self.poll()])
+        self.assertIs(self.confirm(poll, record, prompt, emit), True)
+        self.assertEqual(len(record["tries"]), 2)
+        self.assertEqual(len(record["tries"][0]["polls"]), 10)
+        self.assertIn("try 2 of 3", prompt.call_args_list[1].args[0])
+        self.assertTrue(any("Wi-Fi (en1)" in c.args[0] and "Turn Wi-Fi off" in c.args[0] for c in emit.call_args_list))
+        self.assertFalse(record["tries"][0]["accepted"])
+        self.assertTrue(record["tries"][1]["accepted"])
+
+    def test_unknown_probe_or_interface_fails_three_tries_with_saved_diagnosis(self):
+        for poll in (self.poll("timeout-unknown"), self.poll(signal="unknown"), self.poll("reachable", "online")):
+            record, prompt, emit = {"tries": [], "accepted": False}, Mock(), Mock()
+            with self.subTest(poll=poll), self.assertRaisesRegex(kit.Failure, "offline not confirmed after 3 tries.*setup failure, not a product failure"):
+                self.confirm(Mock(return_value=poll), record, prompt, emit)
+            self.assertFalse(record["accepted"])
+            self.assertEqual(prompt.call_count, 3)
+            self.assertEqual(len(record["tries"]), 3)
+            self.assertTrue(all(len(t["polls"]) == 10 for t in record["tries"]))
+            lines = " ".join(c.args[0] for c in emit.call_args_list)
+            self.assertIn("VPN" if poll["probe"]["result"] == "timeout-unknown" else
+                          "Couldn't read" if poll["interfaces"]["signal"] == "unknown" else "still works", lines)
+
+    def test_baseline_is_required_online_reachable_and_zero_cache_is_setup_failure(self):
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "prepare_offline_check", None)), "missing baseline check")
+        cached = [(kit.socket.AF_INET, 1, 6, "", ("192.0.2.1", 443))]
+        for baseline in (self.poll("reachable"), self.poll("unreachable", "online"), self.poll("timeout-unknown", "unknown")):
+            doc = {}
+            with patch.object(kit, "resolve_addresses", return_value=(cached, "resolved")), \
+                    patch.object(kit, "network_poll", return_value=baseline), \
+                    self.assertRaisesRegex(kit.Failure, "offline detector self-check failed"):
+                kit.prepare_offline_check("example.com", 443, doc)
+            self.assertEqual(doc["offlineCheck"]["baseline"], baseline)
+            self.assertEqual(doc["offlineCheck"]["cachedAddressCount"], 1)
+        with patch.object(kit, "resolve_addresses", return_value=([], "timeout")), \
+                self.assertRaisesRegex(kit.Failure, "no cached addresses.*setup failure"):
+            kit.prepare_offline_check("example.com", 443, {})
+
+    def test_dns_timeout_does_not_override_the_tcp_or_interface_signal(self):
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "network_poll", None)), "missing combined poll")
+        tcp = {"result": "unreachable", "perAddress": [{"family": "inet", "errno": "ENETUNREACH", "outcome": "unreachable", "ms": 1}], "elapsedMs": 1}
+        with patch.object(kit, "tcp_probe", return_value=tcp), \
+                patch.object(kit, "resolve_addresses", return_value=([], "timeout")), \
+                patch.object(kit, "interface_snapshot", return_value=self.poll()["interfaces"]):
+            poll = kit.network_poll("example.com", 443, [])
+        self.assertEqual(poll["probe"]["dns"], "timeout")
+        record = {"tries": [], "accepted": False}
+        self.assertTrue(self.confirm(lambda: poll, record))
+        import json
+        self.assertEqual(kit.scanner.findings(json.dumps(poll).encode(), []), [])
+
+
+class OfflineIntegrationTests(unittest.TestCase):
+    def test_bad_baseline_stops_real_row_before_cue_even_in_dry_run(self):
+        from unittest.mock import patch
+        pin = {"state": "saved", "sha256": "a" * 64, "bytes": 12}
+        cached = [(kit.socket.AF_INET, 1, 6, "", ("192.0.2.1", 443))]
+        for dry in (False, True):
+            result, measured = {"setup": {}}, {}
+            with patch.object(kit, "setup_item", return_value="1"), \
+                    patch.object(kit, "get_media", return_value=pin), \
+                    patch.object(kit, "resolve_addresses", return_value=(cached, "resolved")), \
+                    patch.object(kit, "network_poll", return_value=OfflineConfirmationTests.poll("reachable", "offline")), \
+                    patch.object(kit.driver, "execute_api") as cue, \
+                    self.assertRaisesRegex(kit.Failure, "offline detector self-check failed"):
+                kit.run_row(Mock(), Mock(), Mock(), Mock(), "https://example.com/logo", "example.com", dry, result, measured)
+            cue.assert_not_called()
+            self.assertNotIn("cue", measured)
+            self.assertIn("offlineCheck", result)
+
+    def test_three_try_failure_survives_actual_main_writer_and_replug(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        from unittest.mock import patch
+        cached = [(kit.socket.AF_INET, 1, 6, "", ("192.0.2.1", 443))]
+        online = OfflineConfirmationTests.poll("reachable", "online")
+        timeout = OfflineConfirmationTests.poll("timeout-unknown", "offline")
+        clock = OfflineConfirmationTests.Clock()
+        confirm = kit.confirm_offline
+        def failed_confirm(*args):
+            return confirm(*args, emit=Mock(), clock=lambda: clock.now, sleep=clock.sleep)
+        pin = {"state": "saved", "sha256": "a" * 64, "bytes": 12}
+        api, app, pictures, observation, common = Mock(), Mock(), Mock(), Mock(), Mock()
+        api.token = "only-unit-token"
+        observation.thread.ident = None
+        pictures.latest.return_value = (0, b"jpeg")
+        common.co_load.return_value = []
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "VERSION").write_text("unit")
+            with contextlib.ExitStack() as stack:
+                for obj, name, kwargs in ((kit, "ROOT", {"new": root}),
+                         (kit.sys, "argv", {"new": ["d064-kit.py"]}),
+                         (kit, "check_paths", {}), (kit, "validate_url", {"return_value": ("example.com", 443)}),
+                         (kit, "load", {"return_value": common}),
+                         (kit.show_kit, "launch_app", {"return_value": app}),
+                         (kit, "discover", {"return_value": (api, 111)}),
+                         (kit, "setup_item", {"return_value": "1"}), (kit, "get_media", {"return_value": pin}),
+                         (kit, "resolve_addresses", {"return_value": (cached, "resolved")}),
+                         (kit, "network_poll", {"side_effect": [online] + [timeout] * 31}),
+                         (kit, "confirm_offline", {"side_effect": failed_confirm}),
+                         (kit, "Pictures", {"return_value": pictures}), (kit, "Observation", {"return_value": observation}),
+                         (kit, "decode_picture", {"return_value": []}),
+                         (kit.driver, "check_ndi", {}), (kit.driver, "execute_api", {}),
+                         (kit.driver, "stop_ndi_watch", {}), (kit.show_kit, "stop", {}),
+                         (kit.show_kit, "add_private_key", {}), (kit.show_kit, "keep_logs_default", {"return_value": False}),
+                         (kit.show_kit, "cleanup_profile", {})):
+                    stack.enter_context(patch.object(obj, name, **kwargs))
+                stack.enter_context(patch("builtins.input", return_value=""))
+                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                self.assertEqual(kit.main(), 1)
+            paths = list(root.glob("results/*/d064.json"))
+            self.assertEqual(len(paths), 1)
+            result = json.loads(paths[0].read_text())
+            self.assertEqual(len(result["offlineCheck"]["tries"]), 3)
+            self.assertTrue(all(len(t["polls"]) == 10 for t in result["offlineCheck"]["tries"]))
+            self.assertFalse(result["offlineConfirmed"])
+            self.assertFalse(result["offlineCheck"]["accepted"])
+            self.assertIn("setup failure, not a product failure", result["failure"])
+            self.assertEqual(result["replugCheck"]["probe"]["result"], "timeout-unknown")
+            self.assertTrue(result["checks"]["replug"])
+            self.assertTrue(result["checks"]["evidenceScan"])
+            self.assertEqual(result["verdict"]["overall"], "FAIL")
+
+    def test_network_snapshot_cli_is_json_read_only_and_does_not_need_kit_paths(self):
+        import contextlib
+        import io
+        import json
+        from unittest.mock import patch
+        poll = OfflineConfirmationTests.poll("reachable", "online", True)
+        out = io.StringIO()
+        with patch.object(kit.sys, "argv", ["d064-kit.py", "--network-snapshot"]), \
+                patch.object(kit, "resolve_addresses", return_value=([], "timeout")), \
+                patch.object(kit, "network_poll", return_value=poll), \
+                patch.object(kit, "check_paths") as paths, \
+                patch.object(kit.show_kit, "launch_app") as launch, contextlib.redirect_stdout(out):
+            self.assertEqual(kit.main(), 0)
+        value = json.loads(out.getvalue())
+        self.assertEqual(value["interfaces"]["signal"], "online")
+        self.assertIn("Wi-Fi (en1)", " ".join(value["operatorLines"]))
+        launch.assert_not_called()
+        paths.assert_not_called()
 
 
 if __name__ == "__main__":

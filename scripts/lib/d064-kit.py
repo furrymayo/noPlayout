@@ -2,6 +2,8 @@
 """D-064 pinned web image acceptance row. Python 3.9 standard library only."""
 
 
+import errno
+import concurrent.futures
 import argparse
 import collections
 import datetime
@@ -185,15 +187,58 @@ def k3_detected(ch, injected_utc):
     return failover_kind(ch, injected_utc) in ("K3a", "K3b")
 
 
-def confirm_offline(dry_run, prompt, reachable):
-    """Only an observed DNS/connect failure confirms offline; unknown fails closed."""
+def operator_lines(poll, host):
+    interfaces, lines = poll["interfaces"], []
+    paths = interfaces["onlinePaths"]
+    for row in interfaces["interfaces"]:
+        name, port = row["name"], row["port"]
+        if port == "Wi-Fi" and (interfaces["wifiPower"].get(name) == "On" or name in paths):
+            if name in paths:
+                lines.append("Wi-Fi (%s) is still on and has a route out. Turn Wi-Fi off." % name)
+            else:
+                lines.append("Wi-Fi (%s) is still on. Turn Wi-Fi off." % name)
+        elif name in paths:
+            label = "%s (%s)" % (port, name) if port else name
+            lines.append(label + " still has a link and a route out. Unplug its cable.")
+    outcome = poll["probe"]["result"]
+    if outcome == "reachable":
+        lines.append("The test connection to %s still works." % host)
+    elif outcome == "timeout-unknown":
+        lines.append("The test connection to %s timed out, so the kit can't tell. A VPN (for example Tailscale) may be holding a route; turn it off, then check again." % host)
+    if interfaces["signal"] == "unknown":
+        for error in interfaces["errors"]:
+            lines.append("Couldn't read the network interfaces (%s)." % error)
+    return lines
+
+
+def confirm_offline(dry_run, prompt, poll, record, host, emit=print,
+                    clock=time.monotonic, sleep=time.sleep):
+    """Keep each poll in the caller's result, even on failure or interruption."""
     if dry_run:
         return "skipped (dry run)"
-    for _ in range(2):
-        prompt("Unplug the network cable and turn Wi-Fi off now. Leave noComms running. Press Return when done.")
-        if reachable() is False:
-            return True
-    return False
+    for attempt in range(1, 4):
+        row = {"try": attempt, "promptedAtUtcMs": int(time.time() * 1000),
+               "polls": [], "accepted": False, "operatorLines": []}
+        record["tries"].append(row)
+        prompt("Unplug the network cable and turn Wi-Fi off now. Leave noComms running. Press Return when done."
+               if attempt == 1 else "Fix that, then press Return to check again (try %d of 3)." % attempt)
+        end = clock() + 10
+        while clock() < end:
+            started = clock()
+            sample = poll()
+            row["polls"].append(sample)
+            if sample["probe"]["result"] == "unreachable" and sample["interfaces"]["signal"] == "offline":
+                row["accepted"] = record["accepted"] = True
+                return True
+            # About one-second start-to-start cadence; no extra delay after a slow probe.
+            remaining = end - clock()
+            if remaining > 0:
+                sleep(min(remaining, max(0, 1 - (clock() - started))))
+        row["operatorLines"] = operator_lines(row["polls"][-1], host)
+        for line in row["operatorLines"]:
+            emit(line)
+    raise Failure("offline not confirmed after 3 tries: %s; setup failure, not a product failure" %
+                  "; ".join(record["tries"][-1]["operatorLines"]))
 
 
 # Pinned main fixture, verified in origin/main before this kit was authored.
@@ -212,38 +257,245 @@ D057_REFERENCE = {"firstCueToK2gMsApprox": 500, "rendererStallMsApprox": 350,
                   "pacerLateMaxMs": 0, "slotsSkipped": 0}
 
 
-def reachable(host, port):
-    # DNS may ignore socket timeouts: bound the WHOLE lookup/connect in a child.
-    # A timed-out probe is unknown, never evidence that the network is offline.
+def connection_outcome(code):
+    """A refusal/reset proves an answering host; only route/link errors prove no path."""
+    if code is None or code in (errno.ECONNREFUSED, errno.ECONNRESET):
+        return "reachable"
+    if code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN,
+                errno.EHOSTDOWN, errno.EADDRNOTAVAIL):
+        return "unreachable"
+    return "timeout-unknown"
+
+
+def probe_outcome(rows):
+    outcomes = [r["outcome"] for r in rows]
+    if "reachable" in outcomes:
+        return "reachable"
+    return "unreachable" if outcomes and all(x == "unreachable" for x in outcomes) else "timeout-unknown"
+
+
+def address_family(address):
+    return "inet6" if address[0] == socket.AF_INET6 else "inet"
+
+
+def resolve_addresses(host, port):
+    """Private pipe only: never persist or print this child's address payload."""
     try:
-        result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
-                                 "--reachability-probe", host, str(port)],
-                                capture_output=True, timeout=3)
-        return {0: True, 10: False, 11: False}.get(result.returncode)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+        child = subprocess.run([sys.executable, str(Path(__file__).resolve()),
+                                "--resolve-addresses", host, str(port)],
+                               capture_output=True, text=True, timeout=3)
+        if child.returncode != 0:
+            return [], "failed:child"
+        value = json.loads(child.stdout)
+        return value["addresses"], value["dns"]
+    except subprocess.TimeoutExpired:
+        return [], "timeout"
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], "failed:child"
 
 
-def reachability_probe(host, port):
+def resolve_child(host, port):
     try:
         addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        return 10
-    if not addresses:
-        return 2
-    end = time.monotonic() + 2.5
-    for family, kind, protocol, _, address in addresses:
-        remaining = end - time.monotonic()
-        if remaining <= 0:
-            return 11  # At least one real TCP attempt failed within the bounded probe.
+        # Drop duplicate records; keep the tuples only in memory/our private pipe.
+        unique = list(dict.fromkeys(addresses))
+        return {"addresses": unique, "dns": "resolved" if unique else "failed:EAI_NONAME"}
+    except socket.gaierror as error:
+        name = next((n for n in dir(socket) if n.startswith("EAI_") and getattr(socket, n) == error.errno), "EAI_UNKNOWN")
+        return {"addresses": [], "dns": "failed:" + name}
+
+
+def tcp_probe_child(addresses):
+    # Give every address a chance within the whole-child budget. A silent first
+    # address must not conceal an answering later address. No DNS in this child.
+    def connect(entry):
+        started = time.monotonic()
+        code = None
         try:
+            family, kind, protocol, _, address = entry
             with socket.socket(family, kind, protocol) as sock:
-                sock.settimeout(remaining)
-                sock.connect(address)
-            return 0
+                sock.settimeout(2.5)
+                sock.connect(tuple(address))
+        except socket.timeout:
+            code = errno.ETIMEDOUT
+        except OSError as error:
+            code = error.errno if error.errno is not None else -1
+        return {"family": address_family(entry), "outcome": connection_outcome(code),
+                "errno": errno.errorcode.get(code, "UNKNOWN") if code is not None else None,
+                "ms": round((time.monotonic() - started) * 1000, 3)}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(addresses))) as pool:
+        return list(pool.map(connect, addresses))
+
+
+def tcp_probe(addresses):
+    started = time.monotonic()
+    reason = "NO_CACHED_ADDRESS"
+    rows = []
+    if addresses:
+        try:
+            child = subprocess.run([sys.executable, str(Path(__file__).resolve()),
+                                    "--cached-tcp-probe", json.dumps(addresses)],
+                                   capture_output=True, text=True, timeout=3)
+            if child.returncode != 0:
+                reason = "CHILD_EXIT"
+            else:
+                rows = json.loads(child.stdout)
+                if (not isinstance(rows, list) or len(rows) != len(addresses) or
+                        any(r.get("outcome") not in ("reachable", "unreachable", "timeout-unknown") for r in rows)):
+                    rows, reason = [], "CHILD_OUTPUT"
+        except subprocess.TimeoutExpired:
+            rows, reason = [], "CHILD_TIMEOUT"
+        except (OSError, ValueError, TypeError, AttributeError):
+            rows, reason = [], "CHILD_ERROR"
+    if not rows:
+        rows = [{"family": address_family(a), "outcome": "timeout-unknown", "errno": reason,
+                 "ms": round((time.monotonic() - started) * 1000, 3)} for a in addresses]
+    return {"result": probe_outcome(rows), "perAddress": rows,
+            "elapsedMs": round((time.monotonic() - started) * 1000, 3)}
+
+
+def parse_ifconfig(text):
+    rows, current = [], None
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            match = re.match(r"([A-Za-z][A-Za-z0-9]*): flags=[0-9a-fA-F]+<([^>]*)>", line)
+            if not match:
+                raise ValueError("ifconfig")
+            flags = match[2].split(",")
+            current = {"name": match[1], "port": None, "status": None,
+                       "up": "UP" in flags, "running": "RUNNING" in flags,
+                       "defaultRoute": {"v4": False, "v6": False}}
+            rows.append(current)
+        elif line.strip().startswith("status:"):
+            status = line.strip().split(":", 1)[1].strip()
+            if current is None or status not in ("active", "inactive"):
+                raise ValueError("ifconfig")
+            current["status"] = status
+    if not rows or len({r["name"] for r in rows}) != len(rows):
+        raise ValueError("ifconfig")
+    return rows
+
+
+def parse_default_routes(text):
+    paths, column = set(), None
+    for line in text.splitlines():
+        fields = line.split()
+        if "Destination" in fields and "Netif" in fields:
+            column = fields.index("Netif")
+        elif fields and column is not None:
+            if len(fields) <= column or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", fields[column]):
+                raise ValueError("netstat")
+            if fields[0] == "default":
+                paths.add(fields[column])
+    if column is None:
+        raise ValueError("netstat")
+    return paths
+
+
+def parse_hardware_ports(text):
+    ports, port = {}, None
+    for line in text.splitlines():
+        if line.startswith("Hardware Port: "):
+            port = line.split(": ", 1)[1].strip()
+        elif line.startswith("Device: "):
+            name = line.split(": ", 1)[1].strip()
+            if not port or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", name):
+                raise ValueError("networksetup ports")
+            ports[name], port = port, None
+    if not ports or port is not None:
+        raise ValueError("networksetup ports")
+    return ports
+
+
+def interface_state(ifconfig, routes4, routes6, hardware, wifi_power, errors):
+    """Parse allowlisted fields only. Addresses/raw diagnostics never enter evidence."""
+    errors = list(errors)
+    def parsed(label, parse, text, fallback):
+        try:
+            return parse(text)
+        except ValueError:
+            errors.append(label + ": unparseable")
+            return fallback
+    rows = parsed("ifconfig", parse_ifconfig, ifconfig, [])
+    ports = parsed("networksetup ports", parse_hardware_ports, hardware, {})
+    v4 = parsed("netstat inet", parse_default_routes, routes4, set())
+    v6 = parsed("netstat inet6", parse_default_routes, routes6, set())
+    known = {r["name"] for r in rows}
+    if (v4 | v6) - known:
+        errors.append("netstat: interface missing from ifconfig")
+    online = []
+    for row in rows:
+        name = row["name"]
+        row.update(port=ports.get(name), defaultRoute={"v4": name in v4, "v6": name in v6})
+        active = row["status"] == "active" or (row["status"] is None and row["up"] and row["running"])
+        if not name.startswith(("lo", "utun")) and active and (name in v4 or name in v6):
+            online.append(name)
+    return {"signal": "unknown" if errors else "online" if online else "offline",
+            "onlinePaths": online, "wifiPower": wifi_power, "interfaces": rows,
+            "errors": list(dict.fromkeys(errors))}
+
+
+def interface_snapshot():
+    def read(label, argv):
+        try:
+            child = subprocess.run(argv, capture_output=True, text=True, timeout=3,
+                                   env=dict(os.environ, LC_ALL="C", LANG="C"))
+            if child.returncode == 0:
+                return child.stdout, None
+            return "", label + ": failed"
+        except subprocess.TimeoutExpired:
+            return "", label + ": timeout"
         except OSError:
-            pass
-    return 11
+            return "", label + ": unavailable"
+    commands = [("ifconfig", ["/sbin/ifconfig", "-a"]),
+                ("netstat inet", ["/usr/sbin/netstat", "-rn", "-f", "inet"]),
+                ("netstat inet6", ["/usr/sbin/netstat", "-rn", "-f", "inet6"]),
+                ("networksetup ports", ["/usr/sbin/networksetup", "-listallhardwareports"])]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        outputs = list(pool.map(lambda cmd: read(*cmd), commands))
+    errors = [error for _, error in outputs if error]
+    power = {}
+    try:
+        ports = parse_hardware_ports(outputs[3][0])
+    except ValueError:
+        ports = {}
+    for name, port in ports.items():
+        if port == "Wi-Fi":
+            label = "networksetup Wi-Fi " + name
+            text, error = read(label, ["/usr/sbin/networksetup", "-getairportpower", name])
+            match = re.fullmatch(r"Wi-Fi Power \(" + re.escape(name) + r"\): (On|Off)\s*", text)
+            power[name] = match[1] if match and not error else None
+            if error or not match:
+                errors.append(error or label + ": unparseable")
+    return interface_state(outputs[0][0], outputs[1][0], outputs[2][0], outputs[3][0], power, errors)
+
+
+def network_poll(host, port, addresses):
+    at = int(time.time() * 1000)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        tcp = pool.submit(tcp_probe, addresses)
+        dns = pool.submit(resolve_addresses, host, port)
+        interfaces = pool.submit(interface_snapshot)
+        probe_result = tcp.result()
+        probe_result["dns"] = dns.result()[1]  # informational; never replaces the cached addresses
+        return {"atUtcMs": at, "probe": probe_result, "interfaces": interfaces.result()}
+
+
+def prepare_offline_check(host, port, result):
+    addresses, dns = resolve_addresses(host, port)
+    record = {"rule": "accept only probe=unreachable AND interfaces=offline; unknown != offline; 3 tries x 10 s",
+              "cachedAddressCount": len(addresses),
+              "cachedFamilies": sorted({address_family(a) for a in addresses}),
+              "baseline": None, "tries": [], "accepted": False}
+    result["offlineCheck"] = record
+    if not addresses:
+        raise Failure("no cached addresses (%s); setup failure, not a product failure" % dns)
+    record["baseline"] = network_poll(host, port, addresses)
+    baseline = record["baseline"]
+    if baseline["probe"]["result"] != "reachable" or baseline["interfaces"]["signal"] != "online":
+        raise Failure("offline detector self-check failed: probe=%s, interfaces=%s; setup failure, not a product failure" %
+                      (baseline["probe"]["result"], baseline["interfaces"]["signal"]))
+    return addresses
 
 
 def settings(port):
@@ -582,7 +834,9 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured):
         raise Failure("no verified saved copy within 60 s")
     result["pin"].update(copy=pin, observedSavedAfterSetMs=round((time.monotonic() - pin_started) * 1000, 3))
     measured["pin"] = True
-    print("Pinned logo saved; opening the first CUE.", flush=True)
+    port = urllib.parse.urlsplit(url).port or 443
+    addresses = prepare_offline_check(host, port, result)
+    print("Pinned logo saved; offline detector checked online; opening the first CUE.", flush=True)
     if not dry_run:
         driver.check_ndi(api, require=True, bin_dir=ROOT / "bin", wait=20)
     elif api.call("GET", "/api/v1/health")["ndi"]["runtime"]["state"] == "ok":
@@ -602,10 +856,12 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured):
         result["cue"] = {"atUtcMs": cue_utc, "firstGraphicLoad": True,
                          "requestMs": round((time.monotonic() - cue_mono) * 1000, 3)}
         offline_start = time.monotonic()  # conservative: cover the whole unplug prompt too
-        measured["offlineConfirmed"] = confirm_offline(dry_run, input, lambda: reachable(host, urllib.parse.urlsplit(url).port or 443))
+        # Set the booleans before prompting: a failed/interrupted attempt must still
+        # request replug and preserve its accumulated diagnostic polls in main's writer.
+        measured["offlineConfirmed"] = result["offlineConfirmed"] = False
+        measured["offlineConfirmed"] = confirm_offline(
+            dry_run, input, lambda: network_poll(host, port, addresses), result["offlineCheck"], host)
         result["offlineConfirmed"] = measured["offlineConfirmed"]
-        if not dry_run and measured["offlineConfirmed"] is not True:
-            raise Failure("network still reachable or offline check unknown; setup failure, not a product failure")
         result["offlineWindow"] = "conservative: unplug prompt start through post-recovery capture"
         # Observe at least one media sample at the beginning of the offline window.
         time.sleep(.2)
@@ -663,13 +919,30 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured):
                 input("Plug the network back in (and Wi-Fi on). Press Return.")
             measured["replug"] = True
             result["replug"] = "auto-answered (dry run)" if dry_run else "operator acknowledged"
+            result["replugCheck"] = network_poll(host, port, addresses)  # informational only
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="real app/engine/pin/TAKE/recovery; no unplug, never overall PASS")
     parser.add_argument("--check-paths", type=Path)
+    parser.add_argument("--network-snapshot", nargs="?", const=DEFAULT_URL, metavar="URL",
+                        help="read-only network signals and operator diagnosis; no app or prompts")
     args = parser.parse_args()
+    if args.network_snapshot is not None:
+        parsed = urllib.parse.urlsplit(args.network_snapshot)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise Failure("network snapshot needs an HTTPS URL without credentials")
+        host, port = parsed.hostname, parsed.port or 443
+        addresses, _ = resolve_addresses(host, port)
+        poll = network_poll(host, port, addresses)
+        poll["operatorLines"] = operator_lines(poll, host)
+        # Same privacy scan as kept evidence; never emit raw command output/addresses.
+        text = json.dumps(poll, indent=2)
+        if scanner.findings(text.encode(), []):
+            raise Failure("network snapshot could not be redacted")
+        print(text)
+        return 0
     if args.check_paths:
         check_paths(args.check_paths)
         return 0
@@ -763,8 +1036,12 @@ def check_paths(root):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--reachability-probe":
-        sys.exit(reachability_probe(sys.argv[2], int(sys.argv[3])))
+    if len(sys.argv) == 4 and sys.argv[1] == "--resolve-addresses":
+        print(json.dumps(resolve_child(sys.argv[2], int(sys.argv[3]))))
+        sys.exit(0)
+    if len(sys.argv) == 3 and sys.argv[1] == "--cached-tcp-probe":
+        print(json.dumps(tcp_probe_child(json.loads(sys.argv[2]))))
+        sys.exit(0)
     handlers = {sig: signal.signal(sig, show_kit.interrupt_signal) for sig in (signal.SIGHUP, signal.SIGTERM)}
     try:
         sys.exit(main())
@@ -774,4 +1051,5 @@ if __name__ == "__main__":
     finally:
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
-        print("DONE", flush=True)
+        if not any(arg.split("=", 1)[0] == "--network-snapshot" for arg in sys.argv[1:]):
+            print("DONE", flush=True)
