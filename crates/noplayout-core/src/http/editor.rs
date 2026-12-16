@@ -531,6 +531,10 @@ pub fn reference_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::
         .routes(routes!(reference_upload))
         .routes(routes!(reference_download))
         .layer(DefaultBodyLimit::max(REFERENCE_BODY_LIMIT))
+        .layer(axum::middleware::from_fn_with_state(
+            REFERENCE_BODY_LIMIT,
+            super::upload_body::drain,
+        ))
 }
 /// The multipart envelope around one reference image.
 pub const REFERENCE_BODY_LIMIT: usize = crate::editor::references::MAX_REFERENCE_BYTES + 64 * 1024;
