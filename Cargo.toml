@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["third_party/rfd-0.17.2"]
 members = [
     "crates/noplayout-core",
     "crates/noplayout-renderer",
@@ -125,3 +126,6 @@ dbg_macro = "warn"
 
 [profile.release]
 debug = "line-tables-only"
+
+[patch.crates-io]
+rfd = { path = "third_party/rfd-0.17.2" }
