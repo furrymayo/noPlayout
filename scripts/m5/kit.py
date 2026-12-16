@@ -20,13 +20,16 @@ RECEIVER_STOP=('R r11 editor identity interface is implemented and reviewed; '
                'no tolerance or pixel changes and no inferred receiver PASS')
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
+DOUBLE_CLICK_ORDER=['RUN-M5-NDI.command','RUN-M5-NATIVE.command','RUN-M5-AUTHOR.command','RUN-M5-RECOVERY.command','RUN-M5-COLOAD.command']
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
     'target/release/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
-    'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery','target/m5-tests/noplayout-engine-recovery']
+    'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery','target/m5-tests/noplayout-engine-recovery',
+    'target/m5-tests/m5_capture_pair','target/m5-tests/m5_ndi_transport']
 REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin/noplayout-oracle','bin/m5-judge',
           'bin/host/renderer.html','bin/host/ograf-host.js','bin/designed/runtime.mjs',
           'bin/designed/runtime.sources.json','bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
           'bin/tests/cef_designed_protocol','bin/tests/designed_recovery',
+          'bin/tests/m5_capture_pair','bin/tests/m5_ndi_transport','scripts/m5/ndi_front.py',
           'bin/recovery/noplayout-engine',
           'scripts/m5/kit.py','scripts/m5/co-load.py','scripts/m5/run.py',
           'scripts/m5/observer.py','scripts/m5/coload_runner.py',
@@ -143,7 +146,8 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
     except subprocess.CalledProcessError:pass # Logic-only unit fixture is not a source checkout.
     statuses=[r['status'] for r in readiness.values() if r.get('gate',True)]
     verdict='FAIL' if 'FAIL' in statuses else 'STOP' if 'STOP' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
-    return dict(inventory,verdict=verdict,readiness=readiness,
+    return dict(inventory,verdict=verdict,readiness=readiness,doubleClickOrder=DOUBLE_CLICK_ORDER,
+                ndiFrontOrder=['runtime probe with exact found/searched path','actual Designed four-plane positive','existing receiver gate oraclePassed','long natural lossless series','cadence and physical diagnostics'],
                 stage=str(stage),sourceReadiness=source,runtime=runtime)
 
 def write_inventory(stage):
@@ -187,7 +191,7 @@ def package(stage,candidate=False):
     if studio is not None and studio.get('head')!=head:raise ValueError('cadence evidence belongs to another head')
     (stage/'cadence-diagnostic.json').write_text(json.dumps(dict(head=head,gate=False,causeAttributed=False,studio=studio,physicalM2=cadence_diagnostic_row()),indent=2)+'\n')
     # R supplies these actual executable tests; never infer a pass from their absence.
-    for name in ('cef_designed_protocol','designed_recovery'):
+    for name in ('cef_designed_protocol','designed_recovery','m5_capture_pair','m5_ndi_transport'):
         destination=stage/'bin/tests'/name;destination.parent.mkdir(exist_ok=True)
         shutil.copy2(ROOT/'target/m5-tests'/name,destination)
     recovery=stage/'bin/recovery/noplayout-engine';recovery.parent.mkdir()
@@ -207,6 +211,7 @@ def package(stage,candidate=False):
                     shutil.copy2(source/fixture/name,target/name)
                 shutil.copytree(source/fixture/'refs',target/'refs')
                 if fixture=='F7':shutil.copy2(source/fixture/'F7-expectations.json',target/'F7-expectations.json')
+            if (source/'document-seed').is_dir():shutil.copytree(source/'document-seed',destination/'document-seed')
     write_inventory(stage)
     result=inspect(stage,require_ready=not candidate)
     if result['verdict']!='PASS':raise ValueError(json.dumps(result))

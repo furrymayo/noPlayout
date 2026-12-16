@@ -22,6 +22,7 @@ from unittest.mock import patch
 import zipfile
 import uuid
 from capture_storage import DiskStop,SERIES_MIN_FREE,STEP_MIN_FREE,atomic_bytes,atomic_json,check_disk,compact_dump
+from reference_setup import SetupStop,prepare_reference
 
 ROOT=Path(__file__).resolve().parents[2]
 # Harness-only K2g renderer-healthy no-paint bound (E-057/ADR0068), parent r17.
@@ -105,11 +106,15 @@ def target_us(milliseconds):
 def profile_path(fixture):
     from registry import FIXTURE_IDS
     if fixture not in FIXTURE_IDS:raise ValueError('unknown fixture for owned profile')
-    return Path(os.environ['TMPDIR'])/('pair-'+uuid.uuid4().hex+'-'+fixture)
+    base=ROOT/'work/profiles' if ROOT==Path('/Users')/'Shared'/'noplayout-kit-m5' else Path(os.environ['TMPDIR'])
+    return base/('pair-'+uuid.uuid4().hex+'-'+fixture)
 
 def write(path,value):atomic_json(path,value)
 
 def quiet():
+    # The installed operator kit is M2-only. Source/Studio executions still
+    # require the explicit waiter, including every worker evidence stage.
+    if ROOT==Path('/Users')/'Shared'/'noplayout-kit-m5' and not os.environ.get('NOPLAYOUT_M5_QUIET_WINDOW'):return
     from evidence import quiet as wait
     wait()
 
@@ -122,10 +127,18 @@ def capture_environment(env,registry,out,identity_enabled=True,dumping=True):
     return env
 
 @contextmanager
-def engine(binary,profile,registry,out,seed,identity_enabled=True,dumping=True):
+def engine(binary,profile,registry,out,seed,identity_enabled=True,dumping=True,ndi_source=None,bundle=None):
     from identity_native import environment,settings,stop
     from api_author import Client
     quiet();port=settings(profile);env=environment(profile)
+    if bundle is None and ROOT==Path('/Users')/'Shared'/'noplayout-kit-m5':bundle=ROOT
+    if ndi_source is not None:
+        if not ndi_source.startswith('NOPLAYOUT M5 '):raise ValueError('refusing unowned NDI source name')
+        configured=json.loads((profile/'settings.json').read_text())
+        configured['channels'][0]['ndi']=dict(enabled=True,sourceName=ndi_source,mode='separate',fillType='unshaped')
+        write(profile/'settings.json',configured)
+    if bundle is not None:
+        env.update(NOPLAYOUT_HOST_DIR=str(bundle/'bin/host'),NOPLAYOUT_RENDERER=str(bundle/'bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer'),NOPLAYOUT_OUTPUT=str(bundle/'bin/noplayout-output'))
     (profile/'editor').mkdir();shutil.copytree(seed,profile/'editor/designed')
     env=capture_environment(env,registry,out,identity_enabled,dumping=dumping)
     log_path=out/'engine.log'
@@ -248,6 +261,10 @@ def author_all(out):
     return seeds[0]
 
 def build_bridge(out):
+    if ROOT==Path('/Users')/'Shared'/'noplayout-kit-m5':
+        executable=ROOT/'bin/tests/m5_capture_pair'
+        if executable.is_symlink() or not executable.is_file():raise ValueError('packaged lossless bridge missing')
+        return executable
     quiet()
     result=subprocess.run(['cargo','test','--locked','-p','noplayout-oracle','--test','m5_capture_pair','--no-run','--message-format=json'],cwd=ROOT,capture_output=True,text=True)
     (out/'bridge-build.log').write_text(result.stdout+result.stderr)
@@ -324,6 +341,9 @@ def preflight(authored,seed,hook,out,fixtures):
     except DiskStop as error:
         write(out/'infra-stop.json',error.details)
         raise
+    except SetupStop as error:
+        write(out/'harness-setup-stop.json',error.details)
+        raise
 
 def _preflight(authored,seed,hook,out,fixtures,disk):
     registry=authored/'identity-registry.json';binding=json.loads(registry.read_text());results=[];prepared=[]
@@ -348,6 +368,7 @@ def _preflight(authored,seed,hook,out,fixtures,disk):
             try:
                 with engine(hook,profile_path(fixture),registry,case,seed) as (program_client,ctl):
                     imported=ctl('import',authored/fixture/'export.zip')
+                    write(case/'program-import-receipt.json',imported)
                     def load():
                         loaded=ctl('load','10',imported['manifestUrl']);write(case/'load-receipt.json',loaded)
                         if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
@@ -363,7 +384,8 @@ def _preflight(authored,seed,hook,out,fixtures,disk):
                     write(case/'storage-receipt.json',compact_dump(case/'dump'))
             reference_source=case/'reference-source';reference_source.mkdir()
             check_disk(out,STEP_MIN_FREE)
-            with engine(hook,profile_path(fixture),registry,reference_source,seed,dumping=False) as (client,unused_ctl):
+            with engine(hook,profile_path(fixture),registry,reference_source,seed,dumping=False) as (client,reference_ctl):
+                prepare_reference(client,reference_ctl,authored/fixture/'export.zip',receipt,imported,reference_source)
                 for sample in samples:
                     check_disk(out,STEP_MIN_FREE)
                     destination=case/sample['directory'];observed=sample['decoded']

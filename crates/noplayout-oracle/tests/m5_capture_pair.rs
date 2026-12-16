@@ -185,6 +185,14 @@ fn run(root: &Path, mode: &str) -> Result<Value, String> {
     if (ew, eh) != (width, height) {
         return Err("editor/program raster mismatch".into());
     }
+    if mode == "prepare" {
+        use std::io::Write;
+        receipt_io::write_with(root, "program.bgra", |f| f.write_all(&program))?;
+        receipt_io::write_with(root, "editor.bgra", |f| f.write_all(&editor))?;
+        return Ok(
+            json!({"verdict":"PREPARED_NOT_JUDGED","decoded":decoded,"width":width,"height":height}),
+        );
+    }
     let report = m5::judge(
         pixels(&editor),
         pixels(&program),
@@ -207,7 +215,7 @@ fn native_capture_receipt_pair() {
     let mode = std::env::var("NOPLAYOUT_M5_PAIR_MODE").unwrap_or_else(|_| "pair".into());
     let result = run(Path::new(&root), &mode).unwrap();
     println!("M5_CAPTURE_JSON {result}");
-    if mode != "decode" && mode != "select" {
+    if mode != "decode" && mode != "select" && mode != "prepare" {
         assert_eq!(
             result["verdict"], "PASS",
             "actual lossless editor/program mismatch retained"

@@ -206,6 +206,53 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
     if names.len() != 2 {
         bail!("R's required M5 test executables were not emitted");
     }
+    // Acceptance-only executable helpers; the installed operator kit never
+    // compiles a bridge or searches a developer's target directory.
+    quiet_window()?;
+    let transport = super::cargo()
+        .args([
+            "test",
+            "--release",
+            "--locked",
+            "-p",
+            "noplayout-oracle",
+            "--test",
+            "m5_capture_pair",
+            "--test",
+            "m5_ndi_transport",
+            "--no-run",
+            "--message-format=json-render-diagnostics",
+        ])
+        .output()?;
+    if !transport.status.success() {
+        bail!(
+            "M5 capture transport executable build failed: {}",
+            String::from_utf8_lossy(&transport.stderr)
+        );
+    }
+    let mut transports = std::collections::BTreeSet::new();
+    for line in String::from_utf8_lossy(&transport.stdout).lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(name) = value["target"]["name"].as_str() else {
+            continue;
+        };
+        if value["reason"] != "compiler-artifact"
+            || value["profile"]["test"] != true
+            || !["m5_capture_pair", "m5_ndi_transport"].contains(&name)
+        {
+            continue;
+        }
+        let Some(path) = value["executable"].as_str() else {
+            continue;
+        };
+        fs::copy(path, destination.join(name))?;
+        transports.insert(name.to_owned());
+    }
+    if transports.len() != 2 {
+        bail!("M5 capture transport executables were not emitted");
+    }
     let stage = super::root().join("target/kit").join(format!("m5-{head}"));
     let mut package = Command::new("python3");
     package

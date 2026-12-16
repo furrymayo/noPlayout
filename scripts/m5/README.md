@@ -2,6 +2,28 @@ M5 acceptance tooling
 
 Status: tooling is partial. No KIT READY. No M2/NDI/CEF acceptance is claimed.
 
+R21 (ADR0186): natural-07 is closed diagnostic evidence, zero qualification
+credit; its two later pairs remain unjudged. No repair/resume. Before the first
+editor reference of each phase, import the exact certified ZIP through the cold
+reference control channel and preserve its actual response. A separate atomic
+setup binding verifies ZIP SHA before/after, actual program/reference import
+content hash and live imported manifest/document/revision. Missing/wrong setup
+is HARNESS_SETUP_STOP before reference capture or any pixel verdict. Natural-08
+is a newly frozen series with the same eight/order/targets/twenty F6 points and
+r17-r20 policies, never a repaired old attempt.
+
+NDI runtime absence on the Studio is NDI_RUNTIME_ABSENT_STUDIO, with real probe
+output; do not install, copy, select or change search paths. The operator order
+now starts with RUN-M5-NDI.command: runtime found/searched paths, an actual F1
+four-plane front positive, existing receiver-gate oraclePassed, then the long
+natural LOSSLESS series. Native/cadence/physical diagnostics follow. Runtime
+absence on the operator machine stops the lane. Package the explicit transport
+and lossless bridge executables; no operator-side Cargo/target discovery.
+The front positive is F1 only and is NOT all-fixture NDI or continuous co-load
+qualification. The original full-matrix and candidate/ready guards remain;
+missing matrix wiring remains STOP. No claim that the first-minute live SDK
+path has run on the Studio or M2. Candidate inventory/dry run is not acceptance.
+
 R20 storage/lifetime policy (ADR0185): natural-06 is closed infrastructure
 diagnostic; its eleven exact comparisons earn no qualification credit and its
 fifth F6 IN pair remains unjudged. Never repair/resume it. Natural-07 freezes the

@@ -38,7 +38,7 @@ class SourceLifetimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);auth=root/'auth';(auth/'F1').mkdir(parents=True);out=root/'series';out.mkdir()
             (auth/'identity-registry.json').write_text(json.dumps({'documents':[entry]}));(auth/'F1/receipt.json').write_text(json.dumps(receipt));(auth/'F1/export.zip').write_bytes(b'unit')
-            with patch.object(m,'engine',fake_engine),patch.object(m,'positive_document',return_value=document),patch.object(m,'build_bridge',return_value=Path('unit')),patch.object(m,'natural_samples',side_effect=sample),patch.object(m,'editor_capture',side_effect=reference),patch.object(m,'bridge',return_value={'verdict':'PASS'}),patch.object(m,'compact_dump',side_effect=compact,create=True),patch.object(m,'check_disk',return_value={'availableBytes':120*1024**3},create=True),patch.object(m,'quiet'):
+            with patch.object(m,'engine',fake_engine),patch.object(m,'positive_document',return_value=document),patch.object(m,'build_bridge',return_value=Path('unit')),patch.object(m,'natural_samples',side_effect=sample),patch.object(m,'editor_capture',side_effect=reference),patch.object(m,'bridge',return_value={'verdict':'PASS'}),patch.object(m,'compact_dump',side_effect=compact,create=True),patch.object(m,'check_disk',return_value={'availableBytes':120*1024**3},create=True),patch.object(m,'quiet'),patch.object(m,'prepare_reference'):
                 rows=m.preflight(auth,root/'seed',Path('unit'),out,['F1'])
             self.assertEqual(state['growth'],0,'no raw writes may continue into reference work')
             self.assertEqual((out/'F1/in/dump/raw').read_bytes(),b'original')
