@@ -2577,7 +2577,7 @@
                 }
               }
             },
-            "description": "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056)"
+            "description": "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056). playout.instances[].warningTone is warn or error alongside warning, omitted without a warning; a blank-held media warning makes the joined note error (D-064)."
           }
         },
         "summary": "Health, with the settings store's recovery status (never its document) and the public\nlistener's state.",
