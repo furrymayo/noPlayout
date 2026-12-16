@@ -154,7 +154,8 @@ def verdicts(measured, dry_run):
     for key in ("setup", "pin", "cue", "offlineConfirmed", "replug", "cleanup", "evidenceScan", "execution"):
         result[key] = "PASS" if measured.get(key) is True else "FAIL"
     for section, keys in (("take", ("painted", "sameSha", "savedCopy", "noFetch")),
-                          ("recovery", ("healthyNewPid", "cropMatch", "sameSha", "noFetch"))):
+                          ("recoveryK3", ("k3Detected", "healthy", "cropMatch", "sameSha", "noFetch")),
+                          ("recoveryK1", ("healthyNewPid", "cropMatch", "sameSha", "noFetch"))):
         values = measured.get(section, {})
         result[section] = "PASS" if all(values.get(k) is True for k in keys) else "FAIL"
     if dry_run:
@@ -162,6 +163,26 @@ def verdicts(measured, dry_run):
     failures = [k for k, v in result.items() if v == "FAIL"]
     result["overall"] = "FAIL" if failures else "DRY_RUN_NOT_ACCEPTANCE" if dry_run else "PASS"
     return result
+
+
+def failover_kind(ch, injected_utc):
+    """Use Health's serialized Failure code, correlated to its new lastFailover.
+
+    supervisor::Record carries kind (K1/K3a/...) while lastFailover.kind is only
+    warm/cold. No event-text, reason-string or log inference is needed.
+    """
+    last = (ch.get("recovery") or {}).get("lastFailover") or {}
+    at = last.get("atUtcMs")
+    if not isinstance(at, int) or isinstance(at, bool) or at <= injected_utc:
+        return None
+    for record in reversed((ch.get("supervisor") or {}).get("records", [])):
+        if record.get("detectedUtcMs") == at:
+            return record.get("kind")
+    return None
+
+
+def k3_detected(ch, injected_utc):
+    return failover_kind(ch, injected_utc) in ("K3a", "K3b")
 
 
 def confirm_offline(dry_run, prompt, reachable):
@@ -467,6 +488,79 @@ def log_diagnostics(data):
             "k2gPaintStallK3Lines": [s for s in lines if re.search(r"K2g|PaintStall|K3", s, re.I)]}
 
 
+def recover_copy(api, pictures, observation, pin, offline_start, post_take, raw, out,
+                 result, measured, fault):
+    """Inject one fault, requiring a new matching Health failure before recovery."""
+    is_k3 = fault == "K3"
+    section = "recovery" + fault
+    # Re-read after K3: the K1 baseline must belong to the renderer now on air.
+    before = channel(api.call("GET", "/api/v1/health"))
+    old_pid, old_restarts = before["renderer"]["pid"], before["recovery"]["restarts"]
+    checks = {"cropMatch": False, "sameSha": False, "noFetch": False,
+              "k3Detected" if is_k3 else "healthyNewPid": False}
+    if is_k3:
+        checks["healthy"] = False
+    measured[section] = checks
+    started, injected_utc = time.monotonic(), int(time.time() * 1000)
+    row = {"row": fault + " holds copy", "injection": "hang 3000 ms, K3" if is_k3 else "kill-renderer (K1 process exit)",
+           "injectedAtUtcMs": injected_utc, "oldPid": old_pid, "oldRestarts": old_restarts,
+           "failureKindField": "supervisor.records[].kind at recovery.lastFailover.atUtcMs == detectedUtcMs",
+           "checks": checks}
+    result[section] = row
+    payload = ({"op": "hang", "channel": "1", "ms": 3000} if is_k3
+               else {"op": "kill-renderer", "channel": "1"})
+    api.call("POST", "/api/v1/internal/ctl", payload)
+    healthy = None
+    while time.monotonic() < started + 45:
+        ch = channel(api.call("GET", "/api/v1/health"))
+        recovery = ch["recovery"]
+        kind = failover_kind(ch, injected_utc)
+        beating = any(p.get("page") == "program-active" and
+                      isinstance(p.get("sinceLastMs"), (int, float)) and
+                      0 <= p["sinceLastMs"] < 500 for p in recovery.get("pages", []))
+        page_healthy = (ch["renderer"].get("pid") is not None and ch["renderer"].get("state") == "ok"
+                        and recovery.get("restoring") is False and recovery.get("cantDraw") is False and beating)
+        row.update(observedFailureKind=kind, newPid=ch["renderer"].get("pid"),
+                   newRestarts=recovery.get("restarts"), lastFailover=recovery.get("lastFailover"),
+                   lastRecovered=recovery.get("lastRecovered"), recoveryPath=(recovery.get("lastFailover") or {}).get("kind"))
+        if is_k3:
+            checks.update(k3Detected=k3_detected(ch, injected_utc), healthy=page_healthy)
+            ready = checks["k3Detected"] and page_healthy
+        else:
+            ready = (kind == "K1" and page_healthy and ch["renderer"]["pid"] != old_pid
+                     and recovery.get("restarts", 0) > old_restarts and bool(recovery.get("lastRecovered")))
+            checks["healthyNewPid"] = bool(ready)
+        if ready:
+            healthy = ch
+            break
+        time.sleep(SAMPLE_SECONDS)
+    checks.update(observation.checks(pin, offline_start))
+    if healthy is None:
+        reason = ("no K3-class failover recorded by Health after the hang injection" if is_k3 and not checks["k3Detected"]
+                  else "owned renderer did not recover to healthy " + fault + " state within 45 s")
+        row["failure"] = reason
+        raise Failure(reason)
+    healthy_at = time.monotonic()
+    row["injectionToHealthyMs"] = round((healthy_at - started) * 1000, 3)
+    row["healthyState"] = {"rendererState": healthy["renderer"]["state"],
+                           "restoring": healthy["recovery"]["restoring"],
+                           "cantDraw": healthy["recovery"]["cantDraw"],
+                           "programActiveSinceLastMs": [p["sinceLastMs"] for p in healthy["recovery"]["pages"]
+                                                        if p.get("page") == "program-active"]}
+    row["failureRecord"] = next(r for r in reversed(healthy["supervisor"]["records"])
+                                if r.get("detectedUtcMs") == row["lastFailover"]["atUtcMs"])
+    # A new post-healthy monitor picture, not the held frame received during the fault.
+    time.sleep(.7)
+    recovered_frame = pictures.latest()
+    if recovered_frame[0] <= healthy_at:
+        raise Failure("no fresh post-recovery monitor picture")
+    recovered = decode_picture(recovered_frame, raw)
+    match = crop_compare(post_take, recovered, LOGO_RECT)
+    (out / (section + ".jpg")).write_bytes(recovered_frame[1])
+    checks.update(observation.checks(pin, offline_start), cropMatch=match["ok"])
+    row.update(crop=match, monitorSinceHealthyMs=round((recovered_frame[0] - healthy_at) * 1000, 3))
+
+
 def run_row(api, app, raw, out, url, host, dry_run, result, measured):
     take_id = setup_item(api, raw, url)
     result["setup"].update(takeId=take_id, channel="1", sourceName=SOURCE_NAME,
@@ -551,46 +645,13 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured):
                                "logoRect": list(LOGO_RECT)}
         result["ndi"] = {"beforeTake": ndi_before, "afterTake": ndi_info(status)}
         print("TAKE measured; keeping the network offline for renderer recovery.", flush=True)
-        before = channel(api.call("GET", "/api/v1/health"))
-        old_pid = before["renderer"]["pid"]
-        old_restarts = before["recovery"]["restarts"]
-        killed_at = time.monotonic()
-        api.call("POST", "/api/v1/internal/ctl", {"op": "kill-renderer", "channel": "1"})
-        end = killed_at + 45
-        healthy = None
-        while time.monotonic() < end:
-            health = api.call("GET", "/api/v1/health")
-            ch = channel(health)
-            recovery = ch["recovery"]
-            if (ch["renderer"].get("pid") not in (None, old_pid) and ch["renderer"]["state"] == "ok"
-                    and not recovery["restoring"] and not recovery["cantDraw"]
-                    and recovery["restarts"] > old_restarts and recovery.get("lastRecovered")
-                    and any(p["page"] == "program-active" and p["sinceLastMs"] < 500 for p in recovery["pages"])):
-                healthy = ch
-                break
-            time.sleep(SAMPLE_SECONDS)
-        if healthy is None:
-            raise Failure("owned renderer did not recover to a healthy new pid within 45 s")
-        healthy_ms = (time.monotonic() - killed_at) * 1000
-        time.sleep(.7)
-        recovered_frame = pictures.latest()
-        if recovered_frame[0] <= killed_at:
-            raise Failure("no fresh post-recovery monitor picture")
-        recovered = decode_picture(recovered_frame, raw)
-        match = crop_compare(post_take, recovered, LOGO_RECT)
-        (out / "recovered.jpg").write_bytes(recovered_frame[1])
-        recovery_checks = observation.checks(pin, offline_start)
-        measured["recovery"] = dict(recovery_checks, healthyNewPid=True, cropMatch=match["ok"])
-        result["recovery"] = {"row": "K3 holds copy", "injection": "kill-renderer (K1 process exit, not a K3 hang)",
-                              "healthyNewPidMs": round(healthy_ms, 3), "oldPid": old_pid,
-                              "newPid": healthy["renderer"]["pid"], "crop": match,
-                              "lastFailover": healthy["recovery"].get("lastFailover"),
-                              "lastRecovered": healthy["recovery"].get("lastRecovered"),
-                              "checks": measured["recovery"]}
-        result["ndi"]["afterRecovery"] = ndi_info(status)
+        for fault in ("K3", "K1"):
+            recover_copy(api, pictures, observation, pin, offline_start, post_take, raw, out,
+                         result, measured, fault)
+            result["ndi"]["afterRecovery" + fault] = ndi_info(status)
         result["ndi"]["keptFramesInOfflineWindow"] = all(
-            result["ndi"][label]["receiving"] for label in ("beforeTake", "afterTake", "afterRecovery"))
-        result["ndi"]["limitation"] = "three receiver checkpoints, not a zero-gap continuity oracle"
+            result["ndi"][label]["receiving"] for label in ("beforeTake", "afterTake", "afterRecoveryK3", "afterRecoveryK1"))
+        result["ndi"]["limitation"] = "four receiver checkpoints, not a zero-gap continuity oracle"
         result["offlineMediaSamples"] = [{"sinceOfflineMs": round((r["mono"] - offline_start) * 1000, 3),
                                            "media": r["media"]} for r in observation.since(offline_start)]
     finally:
@@ -633,8 +694,7 @@ def main():
     result = {"schemaVersion": 1, "dryRun": args.dry_run, "urlHost": host,
               "setup": {"kit": (ROOT / "VERSION").read_text().strip(), "coLoad": common.co_load()},
               "offlineConfirmed": None, "limitations": ["NDI/physical unplug/mini timing unproven in dry run",
-                  "CUE is first graphic load; TAKE is first play, not an uncued load",
-                  "K3 row uses requested active renderer kill (K1), not a page-hang injection"]}
+                  "CUE is first graphic load; TAKE is first play, not an uncued load"]}
     app, api, engine_pid = None, None, None
     print("D-064 results: " + str(out), flush=True)
     try:

@@ -3,7 +3,7 @@ import importlib.util
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/lib"))
@@ -34,11 +34,16 @@ class D064Tests(unittest.TestCase):
     def test_verdict_requires_every_measured_field_not_log_words(self):
         good = dict(setup=True, pin=True, cue=True, offlineConfirmed=True,
                     take=dict(painted=True, sameSha=True, savedCopy=True, noFetch=True),
-                    recovery=dict(healthyNewPid=True, cropMatch=True, sameSha=True, noFetch=True),
+                    recoveryK3=dict(k3Detected=True, healthy=True, cropMatch=True, sameSha=True, noFetch=True),
+                    recoveryK1=dict(healthyNewPid=True, cropMatch=True, sameSha=True, noFetch=True),
                     replug=True, cleanup=True, evidenceScan=True, execution=True)
         self.assertEqual(kit.verdicts(good, False)["overall"], "PASS")
         import copy
-        for section, keys in (("take", good["take"]), ("recovery", good["recovery"])):
+        for section, keys in (("take", good["take"]), ("recoveryK3", good["recoveryK3"]),
+                              ("recoveryK1", good["recoveryK1"])):
+            missing = copy.deepcopy(good)
+            del missing[section]
+            self.assertEqual(kit.verdicts(missing, False)["overall"], "FAIL")
             for key in keys:
                 bad = copy.deepcopy(good)
                 bad[section][key] = False
@@ -53,6 +58,105 @@ class D064Tests(unittest.TestCase):
         self.assertEqual(kit.verdicts(good, False)["overall"], "PASS")
         self.assertEqual(kit.verdicts(good, True)["overall"], "DRY_RUN_NOT_ACCEPTANCE")
         self.assertEqual(kit.verdicts({}, True)["overall"], "FAIL")
+
+    def test_k3_matcher_uses_new_correlated_structured_health_record(self):
+        def health(kind, at=1001, detected=1001):
+            return {"recovery": {"lastFailover": {"atUtcMs": at, "kind": "warm",
+                                                 "reason": "no heartbeat"}},
+                    "supervisor": {"records": [{"kind": kind, "detectedUtcMs": detected}]}}
+        self.assertTrue(callable(getattr(kit, "k3_detected", None)), "missing K3 Health matcher")
+        for kind in ("K3a", "K3b"):
+            self.assertTrue(kit.k3_detected(health(kind), 1000))
+        for kind in ("K1", "K2g", None, "K3", "K3a extra"):
+            self.assertFalse(kit.k3_detected(health(kind), 1000))
+        for ch in ({}, {"recovery": {"lastFailover": None}},
+                   {"recovery": health("K3a")["recovery"]},
+                   health("K3a", at=1000, detected=1000),
+                   health("K3a", at=999, detected=999),
+                   health("K3a", detected=999)):
+            self.assertFalse(kit.k3_detected(ch, 1000))
+        # A newer K1 cannot borrow an older K3, even if its free text says K3.
+        ch = health("K1")
+        ch["supervisor"]["records"].insert(0, {"kind": "K3a", "detectedUtcMs": 1000})
+        ch["events"] = [{"text": "K3a no heartbeat"}]
+        self.assertFalse(kit.k3_detected(ch, 1000))
+
+    def test_recovery_requires_k3_record_even_if_the_page_is_healthy_again(self):
+        self.assertTrue(callable(getattr(kit, "recover_copy", None)), "missing real recovery step")
+        import copy
+        import tempfile
+        from unittest.mock import patch
+
+        class Clock:
+            now = 10.0
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        before = {"renderer": {"pid": 101, "state": "ok"},
+                  "recovery": {"restarts": 2}}
+        after = {"renderer": {"pid": 101, "state": "ok"},
+                 "recovery": {"restarts": 2, "restoring": False, "cantDraw": False,
+                              "pages": [{"page": "program-active", "sinceLastMs": 10}],
+                              "lastFailover": {"atUtcMs": 1001, "kind": "warm", "reason": "no heartbeat"}},
+                 "supervisor": {"records": [{"detectedUtcMs": 1001, "kind": "K3a"}]}}
+        cases = [(kind, None) for kind in ("K3a", "K3b", "K1", "K2g", None)]
+        cases += [("K3a", problem) for problem in ("restoring", "cantDraw", "state", "beat", "page", "picture")]
+        cases += [("K1", "kill"), ("K1", "kill-no-new-pid"), ("K1", "kill-no-restart")]
+        for kind, problem in cases:
+            clock, doc, measured = Clock(), {}, {}
+            ch = copy.deepcopy(after)
+            ch["supervisor"]["records"][0]["kind"] = kind
+            if problem in ("restoring", "cantDraw"):
+                ch["recovery"][problem] = True
+            elif problem == "state":
+                ch["renderer"]["state"] = "starting"
+            elif problem == "beat":
+                ch["recovery"]["pages"][0]["sinceLastMs"] = 500
+            elif problem == "page":
+                ch["recovery"]["pages"][0]["page"] = "preview"
+            is_kill = problem is not None and problem.startswith("kill")
+            if is_kill:
+                # Models the fresh K1 baseline after K3 changed PID/restarts.
+                ch["renderer"]["pid"] = 202 if problem != "kill-no-new-pid" else 101
+                ch["recovery"]["restarts"] = 3 if problem != "kill-no-restart" else 2
+                ch["recovery"]["lastRecovered"] = {"atUtcMs": 1002}
+            api = Mock()
+            api.call.side_effect = lambda method, path, *args: ({"channels": [dict(before, id="1")]} if api.call.call_count == 1
+                                                               else {"channels": [dict(ch, id="1")]})
+            pictures = Mock()
+            pictures.latest.side_effect = lambda: (10.0 if problem == "picture" else clock.now, b"jpeg")
+            observation = Mock()
+            observation.checks.return_value = dict(sameSha=True, savedCopy=True, noFetch=True)
+            painted = [[(180, 30, 40)] * 10 for _ in range(10)]
+            with self.subTest(kind=kind, problem=problem), tempfile.TemporaryDirectory() as temp, \
+                    patch.object(kit.time, "monotonic", side_effect=lambda: clock.now), \
+                    patch.object(kit.time, "time", return_value=1), \
+                    patch.object(kit.time, "sleep", side_effect=clock.sleep), \
+                    patch.object(kit, "decode_picture", return_value=painted), \
+                    patch.object(kit, "LOGO_RECT", (0, 0, 10, 10)):
+                args = (api, pictures, observation, {}, 0, painted, Path(temp), Path(temp), doc, measured, "K1" if is_kill else "K3")
+                if problem == "kill":
+                    kit.recover_copy(*args)
+                    self.assertTrue(measured["recoveryK1"]["healthyNewPid"])
+                    self.assertEqual(doc["recoveryK1"]["oldPid"], 101)
+                    self.assertEqual(doc["recoveryK1"]["newPid"], 202)
+                elif kind in ("K3a", "K3b") and problem is None:
+                    kit.recover_copy(*args)
+                    self.assertTrue(measured["recoveryK3"]["k3Detected"])
+                    self.assertTrue(measured["recoveryK3"]["healthy"])
+                    self.assertEqual(doc["recoveryK3"]["oldPid"], doc["recoveryK3"]["newPid"])
+                    self.assertTrue(doc["recoveryK3"]["crop"]["ok"])
+                elif problem is None:
+                    with self.assertRaisesRegex(kit.Failure, "no K3-class failover"):
+                        kit.recover_copy(*args)
+                    self.assertFalse(measured["recoveryK3"]["k3Detected"])
+                else:
+                    with self.assertRaisesRegex(kit.Failure, "fresh post-recovery" if problem == "picture" else "within 45 s"):
+                        kit.recover_copy(*args)
+                    self.assertFalse(measured["recoveryK1" if is_kill else "recoveryK3"]["cropMatch"])
+                payload = {"op": "kill-renderer", "channel": "1"} if is_kill else {"op": "hang", "channel": "1", "ms": 3000}
+                self.assertIn(call("POST", "/api/v1/internal/ctl", payload), api.call.call_args_list)
 
     def test_url_validation_refuses_private_literals_and_resolved_hosts(self):
         public = lambda host, port: [(None, None, None, None, ("8.8.8.8", port))]
@@ -156,9 +260,10 @@ class D064Tests(unittest.TestCase):
         self.assertEqual(len(result["k2gPaintStallK3"]), 2)
 
     def test_completed_checks_cannot_hide_an_interrupted_execution(self):
-        measured = {k: True for k in ("setup", "pin", "cue", "offlineConfirmed", "replug", "cleanup", "evidenceScan", "execution")}
+        measured: dict = {k: True for k in ("setup", "pin", "cue", "offlineConfirmed", "replug", "cleanup", "evidenceScan", "execution")}
         measured["take"] = {k: True for k in ("painted", "sameSha", "savedCopy", "noFetch")}
-        measured["recovery"] = {k: True for k in ("healthyNewPid", "cropMatch", "sameSha", "noFetch")}
+        measured["recoveryK3"] = {k: True for k in ("k3Detected", "healthy", "cropMatch", "sameSha", "noFetch")}
+        measured["recoveryK1"] = {k: True for k in ("healthyNewPid", "cropMatch", "sameSha", "noFetch")}
         measured["execution"] = False
         self.assertEqual(kit.verdicts(measured, False)["overall"], "FAIL")
 
