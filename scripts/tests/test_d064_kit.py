@@ -1184,6 +1184,60 @@ sys.exit(rc)
 
 
 class PfProcessTests(unittest.TestCase):
+    def test_system_shell_delivers_exact_rules_stdin_before_arming_undo(self):
+        import hashlib
+        import json
+        import tempfile
+        import time
+        # Use the real /bin/sh transaction (macOS sh or Linux dash), never sudo/pf.
+        # Receipt fields prove payload delivery, not merely a successful startup rc.
+        for before in ("Disabled", "Enabled"):
+            with self.subTest(before=before), tempfile.TemporaryDirectory() as temp:
+                tools = make_pf_tools(Path(temp) / "tools")
+                state_path = tools / "state.json"
+                state_path.write_text(json.dumps({"before": before, "rule": "", "table": [], "tokens": [], "packets": 0}))
+                fake = tools / "pfctl"
+                source = fake.read_text().replace("import ipaddress, json, sys", "import hashlib, ipaddress, json, sys")
+                source = source.replace('        rules = sys.stdin.read()\n',
+                    '        rules = sys.stdin.read()\n'
+                    '        (root / "stdin-receipt.json").write_text(json.dumps({"bytes": len(rules.encode()), "sha256": hashlib.sha256(rules.encode()).hexdigest()}))\n')
+                fake.write_text(source)
+                result, measured = {}, {}
+                block = kit.PfBlock("stdin", result, measured, dry_run=True, tools=tools, watchdog_seconds=2, emit=Mock())
+                try:
+                    block.authorize()
+                    try:
+                        block.load(PfTests.addresses)
+                    finally:
+                        receipt = json.loads((tools / "stdin-receipt.json").read_text())
+                        expected = ('table <d064logo> { 192.0.2.1, 2001:db8::1 }\n'
+                                    'block return out quick to <d064logo> label "d064-stdin"\n')
+                        self.assertEqual(receipt, {"bytes": len(expected.encode()), "sha256": hashlib.sha256(expected.encode()).hexdigest()},
+                                         "system shell lost or changed the rules on stdin")
+                    state = json.loads(state_path.read_text())
+                    self.assertEqual(state["table"], ["192.0.2.1", "2001:db8::1"])
+                    self.assertEqual(state["rule"], expected.splitlines()[1] + "\n")
+                    self.assertEqual(len(state["tokens"]), 1)
+                    self.assertEqual(result["pfBlock"]["watchdog"], {"armed": True, "seconds": 2})
+                    # Immediate undo owns only its reference, even with another owner.
+                    state["tokens"].append("98765")
+                    state_path.write_text(json.dumps(state))
+                    block.cleanup()
+                    time.sleep(2.5)
+                    state = json.loads(state_path.read_text())
+                    self.assertEqual(state["rule"], "")
+                    self.assertEqual(state["table"], [])
+                    self.assertEqual(state["tokens"], ["98765"])
+                    self.assertEqual(state["before"], before)
+                    calls = (tools / "calls.log").read_text()
+                    self.assertEqual(calls.count("-F all"), 1)
+                    self.assertEqual(calls.count("-X <enable-reference>"), 2)  # cleanup and expired timer, same reference
+                    self.assertEqual(kit.scanner.findings(calls.encode(), []), [])
+                finally:
+                    block.cleanup()
+                    # Also drain a started timer if any assertion above failed.
+                    time.sleep(2.2)
+
     def test_startup_exit_trap_and_caller_timeout_leave_no_rules_or_reference(self):
         import json
         import subprocess

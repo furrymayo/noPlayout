@@ -645,6 +645,9 @@ class PfBlock:
 trap '' HUP INT TERM PIPE
 # The foreground sudo/sh may be killed by the caller's command timeout. Its
 # protected worker must still finish rollback/timer installation in that case.
+# Save the pipe before launching an async list: dash replaces fd 0 with
+# /dev/null before applying its redirections, so <&0 cannot preserve it.
+exec 3<&0
 (
 set -f
 p=%s
@@ -682,8 +685,11 @@ IFS=$old_ifs
 trap - EXIT
 # The watchdog already owns the token if Python dies before reading this pipe.
 printf 'Token : %%s\\n' "$token" || :
-) <&0 &
-wait "$!"
+) <&3 3<&- &
+worker=$!
+# The worker has fd 0 only; neither it nor its watchdog inherits saved fd 3.
+exec 3<&-
+wait "$worker"
 ''' % (p, a, shlex.quote('label "' + self.label + '"'), self.seconds)
         try:
             child = self.runner([self.sudo, "-n", "/bin/sh", "-c", script],
