@@ -23,6 +23,7 @@ use crate::settings::Scope;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -115,7 +116,133 @@ fn injected_bind_error(addr: SocketAddr, proto: Proto) -> Option<std::io::Error>
 }
 
 const WSAEACCES: i32 = 10013;
-const MAX_ATTEMPTS: usize = 1000;
+
+/// Attempts per reservation. Unix retries only on `AddrInUse`, which on a random port-0 pick
+/// is rare, so it keeps the bound it had before Windows excluded ranges (ADR 0179 amendment).
+/// Windows hands out port-0 numbers roughly in sequence, so a UDP-excluded range (typically
+/// 100-port blocks, several of them) is walked one attempt per number.
+const MAX_ATTEMPTS: usize = if cfg!(windows) { 1000 } else { 100 };
+
+/// Process-wide cap on sockets held from rejected attempts (all reservations in flight
+/// together; a parallel test run shares it), so retries end in their own diagnostic rather
+/// than in `EMFILE` for whichever test opens a descriptor next. Windows has no per-process
+/// descriptor ceiling for sockets; what retained sockets pin there is port numbers, at most
+/// one per rejected attempt, so 1024 sockets pin at most 1024 of the default 16,384 dynamic
+/// ports (about 6%) and cover 1000 single-socket attempts or 341 three-socket ones.
+#[cfg(not(unix))]
+const RETAINED_SOCKETS: usize = 1024;
+
+/// Unix: one sixteenth of the soft descriptor limit, between 4 (one full localhost RossTalk
+/// set) and 64. That is 16 at macOS's launchd default of 256 and 64 at Linux's 1024,
+/// leaving the rest for held reservations, live listeners and the test runtimes.
+#[cfg(unix)]
+fn unix_retained_sockets(soft_limit: usize) -> usize {
+    (soft_limit / 16).clamp(4, 64)
+}
+
+#[cfg(unix)]
+fn descriptor_soft_limit() -> usize {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `getrlimit` only writes the `rlimit` it is given, which outlives the call.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        // The smallest common default (macOS launchd).
+        return 256;
+    }
+    usize::try_from(limit.rlim_cur).unwrap_or(usize::MAX)
+}
+
+fn retained_socket_limit() -> usize {
+    #[cfg(unix)]
+    {
+        unix_retained_sockets(descriptor_soft_limit())
+    }
+    #[cfg(not(unix))]
+    {
+        RETAINED_SOCKETS
+    }
+}
+
+/// A count of retained sockets against a fixed limit, shared by every reservation using it.
+struct SocketBudget {
+    limit: usize,
+    used: AtomicUsize,
+}
+
+impl SocketBudget {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            used: AtomicUsize::new(0),
+        }
+    }
+
+    fn used(&self) -> usize {
+        self.used.load(Ordering::SeqCst)
+    }
+
+    /// Count `n` more sockets, or return the count already in use if that would pass the limit.
+    fn take(&self, n: usize) -> Result<(), usize> {
+        self.used
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |used| {
+                used.checked_add(n).filter(|total| *total <= self.limit)
+            })
+            .map(|_| ())
+    }
+
+    fn give_back(&self, n: usize) {
+        self.used.fetch_sub(n, Ordering::SeqCst);
+    }
+}
+
+static RETAINED: LazyLock<SocketBudget> =
+    LazyLock::new(|| SocketBudget::new(retained_socket_limit()));
+
+type SocketSet = HashMap<(SocketAddr, Proto), Slot>;
+
+/// The rejected attempts of one reservation, every socket still bound, until it returns or
+/// unwinds. Never registered, so never handed to a test.
+struct Rejected<'a> {
+    budget: &'a SocketBudget,
+    sets: Vec<SocketSet>,
+    sockets: usize,
+}
+
+impl<'a> Rejected<'a> {
+    fn new(budget: &'a SocketBudget) -> Self {
+        Self {
+            budget,
+            sets: Vec::new(),
+            sockets: 0,
+        }
+    }
+
+    /// Keep a rejected attempt's sockets so the next port-0 pick cannot return its port. If
+    /// that would pass the budget, fail the reservation: a rejected port is never offered
+    /// again, so there is no retry without holding it.
+    fn hold(&mut self, set: SocketSet, scope: Scope, attempt: usize, e: &std::io::Error) {
+        let n = set.len();
+        if let Err(used) = self.budget.take(n) {
+            panic!(
+                "could not reserve a complete socket set for {scope:?}: holding the {n} sockets of \
+                 rejected attempt {attempt} would pass the retained-socket budget ({used} of {} \
+                 in use); last error: {e}",
+                self.budget.limit
+            );
+        }
+        self.sockets += n;
+        self.sets.push(set);
+    }
+}
+
+impl Drop for Rejected<'_> {
+    fn drop(&mut self) {
+        self.sets.clear();
+        self.budget.give_back(self.sockets);
+    }
+}
 
 /// A second socket of the set collided: drop this attempt and pick another port.
 fn retry_attempt(e: &std::io::Error, windows: bool) -> bool {
@@ -125,19 +252,19 @@ fn retry_attempt(e: &std::io::Error, windows: bool) -> bool {
 /// Port 0 picks the first TCP socket atomically; a collision on a later socket of the set
 /// (another family, UDP) retries the whole acquisition, never the test.
 fn reserve(scope: Scope, udp: bool) -> u16 {
-    reserve_within(scope, udp, MAX_ATTEMPTS)
+    reserve_within(scope, udp, MAX_ATTEMPTS, &RETAINED)
 }
 
-fn reserve_within(scope: Scope, udp: bool, max_attempts: usize) -> u16 {
+fn reserve_within(scope: Scope, udp: bool, max_attempts: usize, budget: &SocketBudget) -> u16 {
     let ips = ips(scope);
     // Keep each incomplete set's port-0 TCP socket (and any companions) bound so
     // the next port-0 pick cannot return the same rejected port. Never register it.
-    let mut rejected = Vec::new();
+    let mut rejected = Rejected::new(budget);
     let mut last = None;
-    'attempt: for _ in 0..max_attempts {
+    'attempt: for attempt in 1..=max_attempts {
         let first = bind_tcp(SocketAddr::new(ips[0], 0)).expect("bind a port-0 TCP socket");
         let port = first.local_addr().unwrap().port();
-        let mut slots = HashMap::new();
+        let mut slots = SocketSet::new();
         slots.insert(
             (SocketAddr::new(ips[0], port), Proto::Tcp),
             Slot::Tcp(first),
@@ -151,8 +278,8 @@ fn reserve_within(scope: Scope, udp: bool, max_attempts: usize) -> u16 {
                     }
                     Err(e) if ipv6_unavailable(ip, &e) => continue,
                     Err(e) if retry_attempt(&e, cfg!(windows)) => {
+                        rejected.hold(slots, scope, attempt, &e);
                         last = Some(e);
-                        rejected.push(slots);
                         continue 'attempt;
                     }
                     Err(e) => panic!("TCP reservation of {addr} failed: {e}"),
@@ -167,8 +294,8 @@ fn reserve_within(scope: Scope, udp: bool, max_attempts: usize) -> u16 {
                     }
                     Err(e) if ipv6_unavailable(ip, &e) => {}
                     Err(e) if retry_attempt(&e, cfg!(windows)) => {
+                        rejected.hold(slots, scope, attempt, &e);
                         last = Some(e);
-                        rejected.push(slots);
                         continue 'attempt;
                     }
                     Err(e) => panic!("UDP reservation of {addr} failed: {e}"),
@@ -412,24 +539,163 @@ mod tests {
         release(port);
     }
 
-    #[test]
-    fn a_colliding_companion_socket_never_retries_the_same_port() {
-        let rejected = Rc::new(RefCell::new(Vec::new()));
-        let seen = Rc::clone(&rejected);
-        let _fault = bind_fault(move |addr, proto| {
-            if proto == Proto::Udp {
-                let mut seen = seen.borrow_mut();
-                if seen.len() < 5 {
-                    seen.push(addr.port());
-                    return Some(io::Error::from(ErrorKind::AddrInUse));
+    /// The errors this platform retries an attempt on.
+    fn retryable_errors() -> Vec<fn() -> io::Error> {
+        let mut errors: Vec<fn() -> io::Error> = vec![|| io::Error::from(ErrorKind::AddrInUse)];
+        if cfg!(windows) {
+            errors.push(|| io::Error::from_raw_os_error(10013));
+        }
+        errors
+    }
+
+    fn ipv6_loopback_available() -> bool {
+        bind_tcp((Ipv6Addr::LOCALHOST, 0).into()).is_ok()
+    }
+
+    /// The failure message of a reservation that is expected to panic.
+    fn reservation_failure(reserve: impl FnOnce() -> u16) -> String {
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(reserve))
+            .expect_err("the reservation should fail");
+        match payload.downcast::<String>() {
+            Ok(message) => *message,
+            Err(payload) => (*payload.downcast::<&str>().unwrap()).to_owned(),
+        }
+    }
+
+    type Sockets = Vec<(SocketAddr, Proto)>;
+
+    #[derive(Default)]
+    struct Trace {
+        /// The port of the attempt in progress.
+        port: Option<u16>,
+        /// The sockets the attempt in progress has bound so far.
+        current: Sockets,
+        /// Per injected rejection, the sockets that attempt had bound.
+        rejected: Vec<Sockets>,
+        /// Attempts that started with earlier rejected sockets and found them still held.
+        checked: usize,
+    }
+
+    /// While retries continue, every socket of every earlier rejected attempt must still be
+    /// bound (an exact-address bind of it is refused) and its port must not be registered.
+    fn assert_still_held_and_unregistered(rejected: &[Sockets]) {
+        let held = held();
+        for &(addr, proto) in rejected.iter().flatten() {
+            assert!(
+                !held.contains_key(&addr.port()),
+                "rejected port {} was registered",
+                addr.port()
+            );
+            let rebind = match proto {
+                Proto::Tcp => bind_tcp(addr).err(),
+                Proto::Udp => std::net::UdpSocket::bind(addr).err(),
+            };
+            let e = rebind.unwrap_or_else(|| {
+                panic!("rejected {proto:?} {addr} was released mid-reservation")
+            });
+            assert!(
+                e.kind() == ErrorKind::AddrInUse
+                    || (cfg!(windows) && e.raw_os_error() == Some(WSAEACCES)),
+                "rejected {proto:?} {addr}: unexpected rebind error {e}"
+            );
+        }
+    }
+
+    /// Inject `error()` at `target` on the first `faults` attempts that reach it. At the first
+    /// hooked bind of every attempt (the primary port-0 TCP socket is already bound by then),
+    /// check every earlier rejected socket and that the budget (`used`) counts all of them.
+    fn trace_rejections(
+        primary: IpAddr,
+        target: (IpAddr, Proto),
+        faults: usize,
+        error: fn() -> io::Error,
+        used: impl Fn() -> usize + 'static,
+    ) -> (FaultGuard, Rc<RefCell<Trace>>) {
+        let trace = Rc::new(RefCell::new(Trace::default()));
+        let t = Rc::clone(&trace);
+        let guard = bind_fault(move |addr, proto| {
+            let mut t = t.borrow_mut();
+            if t.port != Some(addr.port()) {
+                t.port = Some(addr.port());
+                t.current = vec![(SocketAddr::new(primary, addr.port()), Proto::Tcp)];
+                if !t.rejected.is_empty() {
+                    assert_still_held_and_unregistered(&t.rejected);
+                    let traced: usize = t.rejected.iter().map(Vec::len).sum();
+                    let used = used();
+                    assert!(
+                        used >= traced,
+                        "the budget counts {used} of {traced} retained sockets"
+                    );
+                    t.checked += 1;
                 }
             }
+            if (addr.ip(), proto) == target && t.rejected.len() < faults {
+                let set = std::mem::take(&mut t.current);
+                t.rejected.push(set);
+                return Some(error());
+            }
+            t.current.push((addr, proto));
             None
         });
+        (guard, trace)
+    }
+
+    #[test]
+    fn rejected_sockets_stay_bound_and_unregistered_while_retries_continue() {
+        const FAULTS: usize = 4;
+        let v4 = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let v6 = IpAddr::V6(Ipv6Addr::LOCALHOST);
+        let any = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+        // (scope, rejected socket, sockets a rejected attempt keeps)
+        let mut cases = vec![
+            (Scope::Localhost, (v4, Proto::Udp), 1),
+            (Scope::Anyone, (any, Proto::Udp), 1),
+            // The hook runs before the real bind, so this path is reached without IPv6.
+            (Scope::Localhost, (v6, Proto::Tcp), 2),
+        ];
+        if ipv6_loopback_available() {
+            cases.push((Scope::Localhost, (v6, Proto::Udp), 3));
+        }
+        for error in retryable_errors() {
+            for &(scope, target, kept) in &cases {
+                let budget = Rc::new(SocketBudget::new(64));
+                let port = {
+                    let b = Rc::clone(&budget);
+                    let (_fault, trace) =
+                        trace_rejections(ips(scope)[0], target, FAULTS, error, move || b.used());
+                    let port = reserve_within(scope, true, 16, &budget);
+                    let trace = trace.borrow();
+                    assert_eq!(trace.rejected.len(), FAULTS, "{scope:?} {target:?}");
+                    assert!(trace.checked >= FAULTS, "{scope:?} {target:?}");
+                    for set in &trace.rejected {
+                        assert_eq!(set.len(), kept, "{scope:?} {target:?}: {set:?}");
+                    }
+                    let ports: Vec<u16> =
+                        trace.rejected.iter().map(|set| set[0].0.port()).collect();
+                    assert_rejected_ports_are_distinct_and_unregistered(&ports, port);
+                    port
+                };
+                // Rejected sockets live exactly as long as the reservation call.
+                assert_eq!(budget.used(), 0, "{scope:?} {target:?}");
+                assert!(held().contains_key(&port));
+                release(port);
+            }
+        }
+    }
+
+    #[test]
+    fn real_reservations_count_against_the_process_wide_budget() {
+        let (_fault, trace) = trace_rejections(
+            Ipv4Addr::LOCALHOST.into(),
+            (Ipv4Addr::LOCALHOST.into(), Proto::Udp),
+            2,
+            || io::Error::from(ErrorKind::AddrInUse),
+            // Other tests may hold retained sockets too: the hook asserts a lower bound.
+            || RETAINED.used(),
+        );
         let port = reserve_rosstalk(Scope::Localhost);
-        let rejected = rejected.borrow();
-        assert_eq!(rejected.len(), 5);
-        assert_rejected_ports_are_distinct_and_unregistered(&rejected, port);
+        assert_eq!(trace.borrow().rejected.len(), 2);
+        assert!(trace.borrow().checked >= 2);
         release(port);
     }
 
@@ -462,15 +728,139 @@ mod tests {
         reserve_rosstalk(Scope::Localhost);
     }
 
-    #[test]
-    #[should_panic(
-        expected = "could not reserve a complete socket set for Localhost in 8 attempts"
-    )]
-    fn colliding_companion_sockets_eventually_exhaust_the_attempt_bound() {
-        let _fault = bind_fault(|_, proto| {
-            (proto == Proto::Udp).then(|| io::Error::from(ErrorKind::AddrInUse))
+    /// Reject every attempt at the IPv4 UDP companion (the first hooked bind, so each rejected
+    /// attempt keeps exactly its primary TCP socket), labelling each error with its attempt.
+    fn reject_every_attempt() -> (FaultGuard, Rc<RefCell<usize>>) {
+        let attempts = Rc::new(RefCell::new(0));
+        let seen = Rc::clone(&attempts);
+        let guard = bind_fault(move |_, proto| {
+            (proto == Proto::Udp).then(|| {
+                let mut seen = seen.borrow_mut();
+                *seen += 1;
+                io::Error::new(ErrorKind::AddrInUse, format!("injected #{seen}"))
+            })
         });
-        reserve_within(Scope::Localhost, true, 8);
+        (guard, attempts)
+    }
+
+    #[test]
+    fn the_attempt_bound_is_exact_and_reports_the_last_retried_error() {
+        let budget = SocketBudget::new(64);
+        let (_fault, attempts) = reject_every_attempt();
+        let message = reservation_failure(|| reserve_within(Scope::Localhost, true, 8, &budget));
+        assert_eq!(*attempts.borrow(), 8);
+        assert_eq!(
+            message,
+            "could not reserve a complete socket set for Localhost in 8 attempts; \
+             last error: injected #8"
+        );
+        assert_eq!(
+            budget.used(),
+            0,
+            "rejected sockets outlived the failed call"
+        );
+    }
+
+    #[test]
+    fn the_retained_socket_budget_ends_retries_with_its_own_diagnostic() {
+        // One socket per rejected attempt: five fit exactly, the sixth would pass the budget.
+        let budget = SocketBudget::new(5);
+        let (_fault, attempts) = reject_every_attempt();
+        let message = reservation_failure(|| reserve_within(Scope::Localhost, true, 100, &budget));
+        assert_eq!(*attempts.borrow(), 6);
+        assert_eq!(
+            message,
+            "could not reserve a complete socket set for Localhost: holding the 1 sockets of \
+             rejected attempt 6 would pass the retained-socket budget (5 of 5 in use); \
+             last error: injected #6"
+        );
+        assert_eq!(
+            budget.used(),
+            0,
+            "rejected sockets outlived the failed call"
+        );
+    }
+
+    #[test]
+    fn the_budget_counts_every_socket_and_is_shared_by_concurrent_reservations() {
+        fn set(sockets: usize) -> SocketSet {
+            (0..sockets)
+                .map(|_| {
+                    let socket = bind_tcp((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+                    (
+                        (socket.local_addr().unwrap(), Proto::Tcp),
+                        Slot::Tcp(socket),
+                    )
+                })
+                .collect()
+        }
+        let e = io::Error::from(ErrorKind::AddrInUse);
+        let budget = SocketBudget::new(6);
+        let mut first = Rejected::new(&budget);
+        first.hold(set(3), Scope::Localhost, 1, &e);
+        assert_eq!(budget.used(), 3);
+        {
+            let mut second = Rejected::new(&budget);
+            second.hold(set(3), Scope::Localhost, 1, &e);
+            assert_eq!(budget.used(), 6, "a set that fits exactly is held");
+            let message = reservation_failure(|| {
+                second.hold(set(1), Scope::Localhost, 2, &e);
+                0
+            });
+            assert!(
+                message.ends_with(
+                    "holding the 1 sockets of rejected attempt 2 would pass the retained-socket \
+                     budget (6 of 6 in use); last error: address in use"
+                ),
+                "{message}"
+            );
+        }
+        assert_eq!(
+            budget.used(),
+            3,
+            "the second reservation gave back only its own"
+        );
+        drop(first);
+        assert_eq!(budget.used(), 0);
+    }
+
+    #[test]
+    fn endless_collisions_end_in_a_reservation_diagnostic_not_in_descriptor_exhaustion() {
+        // The real policy (attempt bound and budget size) on a private count, so parallel
+        // tests' real reservations never see this one's retained sockets. A rejected attempt
+        // here keeps two sockets (IPv4 TCP and UDP; the hook runs before the IPv6 bind).
+        let budget = SocketBudget::new(RETAINED.limit);
+        let _fault = bind_fault(|addr, proto| {
+            (addr.is_ipv6() && proto == Proto::Tcp).then(|| io::Error::from(ErrorKind::AddrInUse))
+        });
+        let message =
+            reservation_failure(|| reserve_within(Scope::Localhost, true, MAX_ATTEMPTS, &budget));
+        assert!(
+            message.contains("would pass the retained-socket budget"),
+            "{message}"
+        );
+        assert_eq!(budget.used(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_unix_budget_is_a_sixteenth_of_the_descriptor_limit() {
+        assert_eq!(unix_retained_sockets(32), 4);
+        assert_eq!(unix_retained_sockets(256), 16);
+        assert_eq!(unix_retained_sockets(1024), 64);
+        assert_eq!(unix_retained_sockets(1 << 20), 64);
+        assert_eq!(
+            RETAINED.limit,
+            unix_retained_sockets(descriptor_soft_limit())
+        );
+        assert_eq!(MAX_ATTEMPTS, 100);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_budget_covers_its_attempt_bound() {
+        assert_eq!(MAX_ATTEMPTS, 1000);
+        assert_eq!(RETAINED.limit, 1024);
     }
 
     #[tokio::test]

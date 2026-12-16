@@ -73,8 +73,25 @@ land in a UDP-excluded range even though the TCP bind succeeded.
 
 On Windows, WSAEACCES (10013) on a second socket is treated like `AddrInUse`: discard the
 incomplete attempt and pick a new port from port 0. Rejected attempts' sockets stay bound
-until the reservation completes, so every attempt gets a new port. The attempt bound is 1000;
-exhaustion reports the last retried error.
+until the reservation returns or unwinds, so every attempt gets a new port.
+
+Two bounds end the retries, each with its own diagnostic that names the last retried error
+(review t_ebbeb907: unbounded retention hit `EMFILE` after 340 rejections at a 1024-descriptor
+limit):
+
+- **Attempts per reservation:** 1000 on Windows, where port-0 numbers come roughly in sequence
+  and an excluded range (typically 100-port blocks, several of them) is walked one number per
+  attempt; 100 elsewhere, the bound before this amendment, since only `AddrInUse` retries there.
+- **Retained sockets, process-wide:** one count shared by every reservation in flight, so a
+  parallel test run is covered, not just one call. Unix: one sixteenth of the soft
+  `RLIMIT_NOFILE`, clamped to 4..64 (16 at macOS's launchd default of 256, 64 at 1024). Windows
+  has no per-process descriptor ceiling for sockets; retained sockets pin port numbers there, at
+  most one per rejected attempt, so 1024 sockets pin at most about 6% of the default 16,384
+  dynamic ports and cover 1000 single-socket attempts. Every socket of a rejected set counts
+  (a localhost RossTalk attempt can keep three).
+
+Reaching the budget fails the reservation loudly. It never releases a rejected socket to keep
+going, because the next port-0 pick could then return that port.
 
 This is not release-and-reacquire: no socket of a rejected attempt was ever registered or
 handed to a test, and nothing reserved is released. Linux/macOS still panic on any error
