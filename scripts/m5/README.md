@@ -46,13 +46,34 @@ frames, receipts and OCR; OCR stays diagnostic-only. Skip does not fast-forward
 real-time clocks. The proposed ADR 0167 amendment limits canonical equivalence to
 natural entry/progression, without post-entry changes the editor does not carry.
 Positives use natural play without --skip. Fix targets before capture and retain
-the FIRST identity-matching frame satisfying the unchanged one-frame inequality,
+the FIRST identity-matching frame satisfying the applicable acquisition rule,
 not the last/nearest/best-looking frame. Seek the editor to actual decoded time.
 F4 keeps 0/10/65 seconds and F6 five points per segment. Every positive requires
 the real sender receipt declaring natural entry; explicitCut/missing is refused.
 One sample per target, retained failure and STOP, no re-sample. No tolerance,
 identity, document, reference frame, clock or captured pixel is changed.
 Four-plane positives/negative/ordinary qualification still require real execution.
+R16 also checks the actual receipt-bound exported document before preflight and
+receiver judging: a base-running internal clock is refused by name, because its
+load-to-entry history is not in the identity key. Identity fixtures instead arm
+paused internal clocks with a boolean running=true IN key at time zero, through
+the real Edit API. Initial values/direction/display and product clock behaviour
+stay unchanged. Natural-02 is a retained diagnostic, including its failed ten-
+second pair and unjudged 65-second frame. Natural-03 uses all fresh exports and
+predeclared order/targets. Load-armed clock coverage remains R's unit/property and
+load-frontier edge tests, not identity positives (ADR0167 r16 amendment).
+R17 closes natural-03 as retained diagnostic, with original trace/raw hashes and
+no pixel verdict. Any segment's zero target takes its FIRST decodable matching
+fixture/revision/action/segment frame at 0..250000 us inclusive (harness-only K2g
+no-paint healthy bound, E-057/ADR0068). Record firstPaintOffsetUs in its entry
+receipt; render/judge that frame at its actual decoded time, preserving declared
+zero in the acquisition receipt. Interior targets keep the unchanged one-frame
+rational window. The same first frame can serve both targets if those windows
+overlap; never substitute the following frame. Failed acquisition/pixels STOP,
+no re-sample. Natural-04 freezes all eight fixtures and all twenty F6 points.
+The offline entryControl replays the closed trace and verifies its first matching
+identity against the original full raw pair; SELECTED_NOT_JUDGED is not pixel
+qualification. It never captures a replacement or invokes the pixel judge.
 The historical first natural F4 attempt received a real 504 method timeout after
 5000 ms: Designed play completed after its 65000 ms segment, while the host bounds
 each method at 5000 ms. See runtime.ts:70-78,124-125 (Designed) and

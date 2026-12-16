@@ -61,7 +61,8 @@ def build_document(fixture,font,assets) -> dict[str,Any]:
         if fixture=='F4':
             d['segments'][0]['durationMs']=65000
             for id,direction,display,initial,y in [('up','up','m:ss',0,200),('down','down','m:ss',120000,350),('tenths','down','ss.t',120000,500)]:
-                element('clock',id,y=y,style=style(),direction=direction,display=display,source='internal',initialMs=initial,running=True)
+                element('clock',id,y=y,style=style(),direction=direction,display=display,source='internal',initialMs=initial,running=False)
+                d['segments'][0]['tracks'].append(dict(elementId=id,property='running',keyframes=[dict(timeMs=0,value=True,easing=dict(kind='snap'))]))
         id='clockValueSeconds' if fixture=='F4-linked' else 'clockValueMs';field('number',id,65 if fixture=='F4-linked' else 65000)
         element('clock','data',y=650,style=style(),direction='down',display='m:ss',source='data',initialMs=0,running=False,valueField=id,valueUnit='s' if fixture=='F4-linked' else 'ms')
     elif fixture=='F5':

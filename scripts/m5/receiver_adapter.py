@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
+import io
 import ipaddress
 import json
 import math
@@ -22,10 +23,28 @@ import zipfile
 import uuid
 
 ROOT=Path(__file__).resolve().parents[2]
+# Harness-only K2g renderer-healthy no-paint bound (E-057/ADR0068), parent r17.
+ENTRY_FIRST_PAINT_MAX_US=250000
+ACQUISITION_RULE=dict(entry='first decodable matching fixture/revision/action/segment',entryMaxUs=ENTRY_FIRST_PAINT_MAX_US,interior='unchanged one nominal frame; first eligible',actionBinding='actual successful natural dispatch receipt')
 
 class Control:
     def __init__(self,command,request):self.command=command;self.request=request
     def __call__(self,*args):return self.command(*args)
+
+def positive_document(fixture,receipt,archive):
+    """R16: structural domain check on the exact receipt-bound export, never pixels."""
+    from registry import entry_from_export,parse
+    entry_from_export(fixture,receipt,archive)
+    with zipfile.ZipFile(io.BytesIO(archive)) as exported:
+        document=parse(exported.read('noplayout.designed.json'))
+    if not isinstance(document.get('elements'),list):raise ValueError('identity positive requires exported elements')
+    for element in document['elements']:
+        properties=element.get('properties',{})
+        if element.get('kind')=='clock' and properties.get('source')=='internal':
+            if type(properties.get('running')) is not bool:raise ValueError('identity positive requires boolean internal clock base running')
+            if properties['running']:raise ValueError('identity positive refused: base-running internal clock '+element['id']+' carries load history outside the identity key')
+    return document
+
 
 def positive_entry(receipt):
     if not isinstance(receipt,dict) or receipt.get('entryMode')!='natural':
@@ -36,9 +55,13 @@ def positive_entry(receipt):
         raise ValueError('natural entry receipt must contain the real successful non-cut request/dispatch/result; refusal is not a positive')
     return 'natural'
 
-def sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den):
+def sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den,action=None):
     if not 0<=target<=duration or rate_num<=0 or rate_den<=0:raise ValueError('target outside declared segment/rate')
-    return (patch['fixture'],patch['revision'],patch['segment'])==(fixture,revision,segment) and patch['timeUs']<=duration and abs(patch['timeUs']-target)*rate_num<=1000000*rate_den
+    time_us=patch['timeUs']
+    return (patch['fixture'],patch['revision'],patch['segment'])==(fixture,revision,segment) and (action is None or patch['action']==action) and 0<=time_us<=duration and (time_us<=ENTRY_FIRST_PAINT_MAX_US if target==0 else abs(time_us-target)*rate_num<=1000000*rate_den)
+
+def comparison_target_us(sample):
+    return sample['decoded']['timeUs'] if sample['targetUs']==0 else sample['targetUs']
 
 def capture_action(receipt,png):
     value=receipt.get('m5IdentityAction')
@@ -102,6 +125,10 @@ def engine(binary,profile,registry,out,seed):
         finally:stop(child)
 
 def bridge(case,mode,executable=None):
+    if mode not in ('pair','decode','select'):raise ValueError('unsupported capture bridge mode; four-plane qualification is a separate lane')
+    if mode=='pair':
+        source=json.loads((case/'positive-source.json').read_text())
+        positive_document(source['fixture'],source['receipt'],(case/'export.zip').read_bytes())
     quiet();env=dict(os.environ,NOPLAYOUT_M5_PAIR_DIR=str(case),NOPLAYOUT_M5_PAIR_MODE=mode)
     log=case/(mode+'-judge.log')
     with log.open('xb') as stream:
@@ -189,12 +216,12 @@ def build_bridge(out):
     if len(paths)!=1:raise ValueError('capture bridge executable is not uniquely identified')
     return Path(paths.pop())
 
-def natural_samples(case,ctl,executable,plan,before_play=None):
+def natural_samples(case,ctl,executable,plan,before_play=None,entry_request=None):
     indices=list((case/'dump').rglob('fill.jsonl'))
     if len(indices)!=1:raise ValueError('owned output index not unique')
-    plan=dict(plan,index=str(indices[0].relative_to(case)))
+    plan=dict(plan,index=str(indices[0].relative_to(case)),acquisition=ACQUISITION_RULE)
     write(case/'selector.json',plan) # frozen BEFORE opening capture or natural entry
-    request=dict(op='command',channel='1',command=dict(cmd='play',target=dict(layer=10),goto=0,skipAnimation=False))
+    request=entry_request if entry_request is not None else dict(op='command',channel='1',command=dict(cmd='play',target=dict(layer=10),goto=0,skipAnimation=False))
     write(case/'sender-intent.json',dict(entryMode='natural',request=request))
     quiet();env=dict(os.environ,NOPLAYOUT_M5_PAIR_DIR=str(case),NOPLAYOUT_M5_PAIR_MODE='select')
     process=subprocess.Popen([str(executable),'native_capture_receipt_pair','--exact','--ignored','--nocapture'],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
@@ -209,15 +236,23 @@ def natural_samples(case,ctl,executable,plan,before_play=None):
         # The selector is already running/ready before load. Do not spend a new
         # blocking quiet wait after starting real-time clocks in the graphic.
         if before_play is not None:before_play()
+        def dispatch():
+            played=ctl.request(request)
+            sender=dict(entryMode='natural',request=request,response=played)
+            temporary=case/'sender-receipt.pending.json';target=case/'sender-receipt.json'
+            if target.exists():raise ValueError('natural sender receipt already exists; no overwrite or re-sample')
+            write(temporary,sender);temporary.rename(target)
+            return played
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pending=pool.submit(ctl.request,request)
+            pending=pool.submit(dispatch)
             try:
                 tail,_=process.communicate(timeout=90)
                 (case/'selection-judge.log').write_text(prefix+tail)
             finally:gate.unlink(missing_ok=True)
             played=pending.result()
         sender=dict(entryMode='natural',request=request,response=played)
-        write(case/'sender-receipt.json',sender)
+        first=json.loads((case/'first-paint.json').read_text()) if (case/'first-paint.json').exists() else None
+        write(case/'entry-receipt.json',dict(sender,firstPaintOffsetUs=first['firstPaintOffsetUs'] if first else None,firstPaint=first,acquisition=ACQUISITION_RULE))
         positive_entry(sender)
         if played['result']['statusCode']!=200:raise ValueError('real natural action refused; no inferred sender receipt')
         if process.returncode:raise ValueError('first natural sampling failed; no re-sample; original trace/frames retained')
@@ -227,35 +262,59 @@ def natural_samples(case,ctl,executable,plan,before_play=None):
         if process.poll() is None:process.kill();process.wait()
         if not (case/'selection-judge.log').exists():(case/'selection-judge.log').write_text(prefix)
 
+def natural_request(step=None):
+    command=dict(cmd='stop' if step is None else 'play',target=dict(layer=10),skipAnimation=False)
+    if step is not None:command['goto']=step
+    return dict(op='command',channel='1',command=command)
+
+def phase_plans(fixture,document):
+    phases=[]
+    for index,segment in enumerate(document['segments'] if fixture=='F6' else document['segments'][:1]):
+        targets=[0,250000,500000,750000,1000000] if fixture=='F6' else [0,10000000,65000000] if fixture=='F4' else [target_us(segment['durationMs'])]
+        duration=target_us(segment['durationMs'])
+        if any(t>duration for t in targets):raise ValueError('fixed target outside authored segment')
+        phases.append(dict(segmentId=segment['id'],durationUs=duration,targets=targets,priorSteps=list(range(index)),request=natural_request(None if segment['kind']=='out' else index)))
+    return phases
+
 def preflight(authored,seed,hook,out,fixtures):
-    registry=authored/'identity-registry.json';binding=json.loads(registry.read_text());results=[]
-    executable=build_bridge(out)
+    registry=authored/'identity-registry.json';binding=json.loads(registry.read_text());results=[];prepared=[]
     for fixture in fixtures:
-        profile=profile_path(fixture)
-        case=out/fixture;case.mkdir();receipt=json.loads((authored/fixture/'receipt.json').read_text());manifest=receipt['manifest']
+        receipt=json.loads((authored/fixture/'receipt.json').read_text());archive=(authored/fixture/'export.zip').read_bytes()
+        doc=positive_document(fixture,receipt,archive)
         entry=next(r for r in binding['documents'] if r['documentId']==receipt['documentId'])
-        with zipfile.ZipFile(authored/fixture/'export.zip') as archive:doc=json.loads(archive.read('noplayout.designed.json'))
-        # TODO(M5-K): remaining segment/data/action matrix and four-plane lanes
-        # before qualification; see STATUS.md. Natural F4 is the binding preflight.
-        segment=doc['segments'][0];rate=doc['raster']['frameRate']
-        targets=[0,10000000,65000000] if fixture=='F4' else [target_us(segment['durationMs'])]
-        plan=dict(fixture=entry['fixture'],revision=receipt['revision'],segment=entry['segments'][segment['id']],durationUs=target_us(segment['durationMs']),targets=targets,rateNum=rate['numerator'],rateDen=rate['denominator'])
-        with engine(hook,profile,registry,case,seed) as (client,ctl):
-            imported=ctl('import',authored/fixture/'export.zip')
-            def load():
-                loaded=ctl('load','10',imported['manifestUrl'])
-                write(case/'load-receipt.json',loaded)
-                if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
-            played,samples=natural_samples(case,ctl,executable,plan,before_play=load)
-            for sample in samples:
-                destination=case/sample['directory'];observed=sample['decoded']
-                sender=json.loads((case/'sender-receipt.json').read_text());write(destination/'sender-receipt.json',sender)
-                expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][segment['id']],timeUs=observed['timeUs'])
-                if not sample_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][segment['id']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen']):raise ValueError('selected frame outside fixed rule')
-                action=editor_capture(client,destination,manifest,segment['id'],observed['timeUs'])
-                write(destination/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=sample['targetUs'],rateNum=plan['rateNum'],rateDen=plan['rateDen']))
-                value=bridge(destination,'pair',executable);results.append(dict(fixture=fixture,targetUs=sample['targetUs'],**value));write(out/'preflight.json',results)
-                if value['verdict']!='PASS':raise ValueError('actual natural lossless comparison failed; STOP; first sample retained, no re-sample')
+        if entry!=receipt['identityRegistryEntry']:raise ValueError('registry differs from exact export receipt')
+        prepared.append((fixture,receipt,archive,doc,entry,phase_plans(fixture,doc)))
+    # Freeze every fixture/phase/target before building or starting any capture.
+    write(out/'series-plan.json',dict(entryMode='natural',acquisition=ACQUISITION_RULE,registrySha256=hashlib.sha256(registry.read_bytes()).hexdigest(),fixtures=[dict(fixture=f,documentId=r['documentId'],revision=r['revision'],phases=p) for f,r,a,d,e,p in prepared]))
+    executable=build_bridge(out)
+    for fixture,receipt,archive,doc,entry,phases in prepared:
+        folder=out/fixture;folder.mkdir();rate=doc['raster']['frameRate'];manifest=receipt['manifest']
+        for phase in phases:
+            case=folder/phase['segmentId'];case.mkdir()
+            plan=dict(fixture=entry['fixture'],revision=receipt['revision'],segment=entry['segments'][phase['segmentId']],durationUs=phase['durationUs'],targets=phase['targets'],rateNum=rate['numerator'],rateDen=rate['denominator'])
+            # Fresh owned source per phase; prior segments really play naturally.
+            # This also keeps every index/path local without weakening safe paths.
+            with engine(hook,profile_path(fixture),registry,case,seed) as (client,ctl):
+                imported=ctl('import',authored/fixture/'export.zip')
+                def load():
+                    loaded=ctl('load','10',imported['manifestUrl']);write(case/'load-receipt.json',loaded)
+                    if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
+                    for step in phase['priorSteps']:
+                        request=natural_request(step);response=ctl.request(request)
+                        prior=dict(entryMode='natural',request=request,response=response);write(case/('prior-'+str(step)+'.json'),prior);positive_entry(prior)
+                played,samples=natural_samples(case,ctl,executable,plan,before_play=load,entry_request=phase['request'])
+                for sample in samples:
+                    destination=case/sample['directory'];observed=sample['decoded']
+                    write(destination/'sender-receipt.json',json.loads((case/'entry-receipt.json').read_text()))
+                    (destination/'export.zip').write_bytes(archive);write(destination/'positive-source.json',dict(fixture=fixture,receipt=receipt))
+                    expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][phase['segmentId']],timeUs=observed['timeUs'])
+                    if not sample_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][phase['segmentId']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen'],action=played['dispatched']['seq']):raise ValueError('selected frame outside fixed rule')
+                    action=editor_capture(client,destination,manifest,phase['segmentId'],observed['timeUs'])
+                    target=comparison_target_us(sample)
+                    write(destination/'acquisition-receipt.json',dict(declaredTargetUs=sample['targetUs'],comparisonTargetUs=target,decoded=observed,firstPaintOffsetUs=sample['firstPaintOffsetUs'],acquisition=ACQUISITION_RULE))
+                    write(destination/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=target,rateNum=plan['rateNum'],rateDen=plan['rateDen']))
+                    value=bridge(destination,'pair',executable);results.append(dict(fixture=fixture,segment=phase['segmentId'],targetUs=sample['targetUs'],comparisonTargetUs=target,firstPaintOffsetUs=sample['firstPaintOffsetUs'],**value));write(out/'preflight.json',results)
+                    if value['verdict']!='PASS':raise ValueError('actual natural lossless comparison failed; STOP; first sample retained, no re-sample')
     return results
 
 def main():

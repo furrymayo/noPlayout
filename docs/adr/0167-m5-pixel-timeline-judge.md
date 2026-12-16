@@ -100,6 +100,76 @@ out-of-domain diagnostic, not a product defect or acceptance pass/fail sample.
 OCR remains diagnostic-only and is never judge input. Rollback: retain the raw
 evidence and withhold qualification; never change a clock to match a cut picture.
 
+## R16 amendment: history-free initial clock state
+
+Franky's r16 ruling (2026-12-15) accepts the r13 natural-only amendment above
+as written and adds this structural condition. An identity positive requires
+evaluated state to be a function of document revision, applied action, segment
+time and data only. Any exported internal clock with base `running: true`
+carries the original load-to-entry interval, outside that key. Such a document
+is outside the identity-positive domain, even for natural entry. This is not a
+product-clock defect or permission to change clock/evaluator behaviour.
+
+Before native preflight or receiver pixel judging, validate the actual ZIP
+against its authoring receipt (archive hash, manifest, document hash/identity,
+revision and registry entry). Inspect that exported document, not a detached
+draft or its pixels. Refuse a base-running internal clock with the named reason
+`identity positive refused: base-running internal clock`. Missing/unbound source
+evidence never qualifies a positive. The retained r15 F4 export is a mechanical
+RED-to-GREEN refusal control against the earlier and new paths respectively.
+
+All identity fixture internal clocks have base `running: false` and one boolean
+`running: true` key at `timeMs: 0` in the IN segment, with unchanged initialMs,
+direction and display. Author and validate through the real Edit API; refusal
+of the boolean track is a STOP, never a reason to bypass that API. Linked/data
+clocks are not running internal clocks. The load-armed path remains covered by
+R's ADR0144 unit/property tests and load-frontier edge rows, not these identity
+positives. Whether on-air clock arming should change is a separate Caleb decision.
+
+Natural-02 is closed as retained diagnostic evidence: its original failed F4
+ten-second pair/hash stays intact, and its preselected 65-second frame remains
+unjudged. Natural-03 uses fresh exports of all eight fixtures and freezes order
+and targets before capture. This amendment changes no judge, readClock,
+enterSegment, canonicalState, first-eligible selection, tolerance or deadline.
+
+## R17 amendment: segment-entry acquisition, not first-paint latency
+
+Franky's r17 ruling (2026-12-15) closes natural-03 as retained diagnostic
+evidence: its first matching IN patch is at output slot k330, timeUs 36823.
+Earlier retained trace rows have no decodable patch. The original trace, raw
+missed-frame FILL/KEY, STOP and hashes remain intact, with no pixel verdict.
+A one-frame window around zero measures first-paint latency after the action
+timestamp, not the M5 editor/program pixel equivalence. It must not tune the
+protected renderer timing path (separate timing cards).
+
+For a declared target at timeMs 0 in ANY segment, select the FIRST decodable
+natural frame matching fixture, revision, applied action and segment, provided
+`0 <= timeUs <= 250000`. This inclusive harness bound cites the existing K2g
+250 ms no-paint renderer-healthy definition (E-057, ADR 0068). Declare it in
+the harness only; do not import or change a product constant. A first matching
+frame at 250001 microseconds, or no matching frame before the next target,
+is a STOP. Retain the first-paint offset in the entry receipt as a diagnostic.
+Never replace a selected frame with a later or better-looking frame.
+
+Judge the entry frame at its own decoded identity: seek the editor to that
+exact timeUs and pass that same time as the entry comparison target to the
+UNCHANGED pixel judge. Preserve the original declared zero target separately
+in the acquisition receipt. The bound changes acquisition only, not a pixel
+threshold, judge inequality, normalization rule, action binding or clock.
+
+All non-entry targets (including 10 s, 65 s and F6 interior points) retain the
+existing one-nominal-frame rational window and first-eligible-frame rule.
+A miss stops the run; it does not widen the window or permit another sample.
+Natural-04 freezes all eight fixtures, order, every target and all twenty F6
+points before capture. Reused exports require receipt-hash and unchanged-source
+proof; otherwise re-author/export through the real Edit API.
+
+Controls: offline replay of the closed natural-03 trace plus original raw
+pair retains the old-rule STOP and must select k330 under this policy, without
+calling a pixel judge. Unit controls select 250000 and refuse 250001; interior
+boundary controls remain unchanged. No replay is a fresh positive or re-sample.
+Rollback is to withhold qualification and retain evidence, not alter timing.
+
 ## Alternatives considered
 
 NDI metadata, nearest-looking frame selection, a configurable bad-pixel allowance or calling
