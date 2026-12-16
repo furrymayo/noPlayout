@@ -115,6 +115,114 @@ fn eligible(time: u64, target: u64, duration: u64, num: u64, den: u64) -> bool {
 // Harness only: K2g renderer-healthy no-paint bound (E-057/ADR0068), parent r17.
 const ENTRY_FIRST_PAINT_MAX_US: u64 = 250_000;
 
+// R18 coverage only, same K2g bound; no product timing constant or judge change.
+const INTERIOR_LATE_MAX_US: u64 = 250_000;
+
+fn lower_reached(time: u64, target: u64, num: u64, den: u64) -> bool {
+    time >= target || u128::from(target - time) * u128::from(num) <= 1_000_000 * u128::from(den)
+}
+
+fn acquisition(
+    time: u64,
+    target: u64,
+    duration: u64,
+    num: u64,
+    den: u64,
+    next: Option<u64>,
+) -> bool {
+    if num == 0 || den == 0 || target > duration || time > duration {
+        return false;
+    }
+    if target == 0 || target == duration {
+        return eligible(time, target, duration, num, den);
+    }
+    lower_reached(time, target, num, den)
+        && u128::from(time) <= u128::from(target) + u128::from(INTERIOR_LATE_MAX_US)
+        && next.is_none_or(|n| {
+            time < n && u128::from(n - time) * u128::from(num) > 1_000_000 * u128::from(den)
+        })
+}
+
+#[test]
+fn interior_coverage_bound_is_inclusive_and_end_target_stays_r17() {
+    assert!(acquisition(
+        10_250_000,
+        10_000_000,
+        65_000_000,
+        60_000,
+        1_001,
+        Some(65_000_000)
+    ));
+    assert!(!acquisition(
+        10_250_001,
+        10_000_000,
+        65_000_000,
+        60_000,
+        1_001,
+        Some(65_000_000)
+    ));
+    assert!(acquisition(
+        9_983_317, 10_000_000, 65_000_000, 60_000, 1_001, None
+    ));
+    assert!(!acquisition(
+        9_983_316, 10_000_000, 65_000_000, 60_000, 1_001, None
+    ));
+    assert!(!acquisition(
+        64_980_000, 65_000_000, 65_000_000, 60_000, 1_001, None
+    ));
+    assert!(!acquisition(
+        65_000_001, 65_000_000, 65_000_000, 60_000, 1_001, None
+    ));
+}
+
+#[test]
+fn next_lower_edge_is_strict_and_interiors_cannot_share_a_frame() {
+    assert!(acquisition(
+        748_999,
+        500_000,
+        1_000_000,
+        1_000,
+        1,
+        Some(750_000)
+    ));
+    assert!(!acquisition(
+        749_000,
+        500_000,
+        1_000_000,
+        1_000,
+        1,
+        Some(750_000)
+    ));
+    assert!(!acquisition(
+        749_001,
+        500_000,
+        1_000_000,
+        1_000,
+        1,
+        Some(750_000)
+    ));
+    for time in 733_000..=750_000 {
+        assert!(
+            !(acquisition(time, 500_000, 1_000_000, 60_000, 1_001, Some(750_000))
+                && acquisition(time, 750_000, 1_000_000, 60_000, 1_001, Some(1_000_000)))
+        );
+    }
+}
+
+#[test]
+fn live_selector_selects_interior_upper_bound_but_refuses_the_next_microsecond() {
+    assert_eq!(
+        entry_vector(10_250_000, 60_000, 1_001, &[10_000_000]).unwrap()["selected"][0]["decoded"]["timeUs"],
+        10_250_000
+    );
+    assert!(entry_vector(10_250_001, 60_000, 1_001, &[10_000_000]).is_err());
+}
+
+#[test]
+fn duplicate_interior_targets_cannot_reuse_one_frame() {
+    assert!(entry_vector(500_000, 60_000, 1_001, &[500_000, 500_000]).is_err());
+}
+
 fn action(root: &Path) -> Result<u64, String> {
     let sender: Value =
         serde_json::from_slice(&entry(root, "sender-receipt.json")?).map_err(|e| e.to_string())?;
@@ -186,6 +294,66 @@ fn entry_control(root: &Path, plan: &Value) -> Result<Value, String> {
         );
     }
     Err("STOP: retained trace has no matching decodable entry".into())
+}
+
+fn interior_control(root: &Path, plan: &Value) -> Result<Value, String> {
+    let target = number(plan, "controlTargetUs")?;
+    let targets = plan["targets"]
+        .as_array()
+        .ok_or("missing original targets")?;
+    let index = targets
+        .iter()
+        .position(|t| t.as_u64() == Some(target))
+        .ok_or("control target not in frozen plan")?;
+    let next = targets.get(index + 1).and_then(Value::as_u64);
+    let num = number(plan, "rateNum")?;
+    let den = number(plan, "rateDen")?;
+    let duration = number(plan, "durationUs")?;
+    let applied_action = action(root)?;
+    let bytes = entry(root, "retained-trace.jsonl")?;
+    let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+    let mut last = None;
+    for line in text.lines() {
+        let row: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let k = number(&row, "k")?;
+        if last.is_some_and(|old| k <= old) {
+            return Err("non-increasing retained trace".into());
+        }
+        last = Some(k);
+        if row.get("decoded").is_none() {
+            if row["decodeError"].as_str().is_none() {
+                return Err("missing recorded decode outcome".into());
+            }
+            continue;
+        }
+        let p: m5::Patch =
+            serde_json::from_value(row["decoded"].clone()).map_err(|e| e.to_string())?;
+        if !matches(p, plan, applied_action)? || !lower_reached(p.time_us, target, num, den) {
+            continue;
+        }
+        if !acquisition(p.time_us, target, duration, num, den, next) {
+            return Err("STOP: first retained interior candidate outside declared coverage".into());
+        }
+        let meta: Value =
+            serde_json::from_slice(&entry(root, "program.json")?).map_err(|e| e.to_string())?;
+        if meta["fill"]["k"] != k || meta["key"]["k"] != k || meta["fill"]["tc"] != row["tc"] {
+            return Err("retained trace/raw binding differs".into());
+        }
+        let (raw, width, height) = super::program(root, &meta)?;
+        if (width, height) != (1920, 1080)
+            || m5::decode_patch(Pixels {
+                bgra: &raw,
+                width,
+                height,
+            })? != p
+        {
+            return Err("retained raw identity differs".into());
+        }
+        return Ok(
+            json!({"verdict":"SELECTED_NOT_JUDGED","diagnosticOnly":true,"pixelJudged":false,"selected":[{"k":k,"targetUs":target,"nextTargetUs":next,"decoded":p}]}),
+        );
+    }
+    Err("STOP: no matching retained interior candidate".into())
 }
 
 #[test]
@@ -280,6 +448,9 @@ pub fn select(root: &Path) -> Result<Value, String> {
     if plan["entryControl"] == true {
         return entry_control(root, &plan);
     }
+    if plan["interiorControl"] == true {
+        return interior_control(root, &plan);
+    }
     let rel = plan["index"].as_str().ok_or("missing dump index")?;
     if !Path::new(rel)
         .components()
@@ -307,6 +478,9 @@ pub fn select(root: &Path) -> Result<Value, String> {
         || targets
             .iter()
             .any(|v| v.as_u64().is_none_or(|t| t > duration))
+        || targets
+            .windows(2)
+            .any(|w| w[0].as_u64().unwrap() >= w[1].as_u64().unwrap())
     {
         return Err("invalid declared targets/rate".into());
     }
@@ -360,7 +534,9 @@ pub fn select(root: &Path) -> Result<Value, String> {
             height: 32,
         });
         let record = match &decoded {
-            Ok(p) => json!({"k":k,"tc":row["tc"],"decoded":p}),
+            Ok(p) => {
+                json!({"k":k,"tc":row["tc"],"decoded":p,"inc":row["inc"],"paintSeq":row["paintSeq"],"paintedAt":row["paintedAt"]})
+            }
             Err(e) => json!({"k":k,"tc":row["tc"],"decodeError":e}),
         };
         writeln!(trace, "{record}").map_err(|e| e.to_string())?;
@@ -379,11 +555,11 @@ pub fn select(root: &Path) -> Result<Value, String> {
             }
             loop {
                 let target = targets[current].as_u64().unwrap();
-                let distance = u128::from(p.time_us.abs_diff(target)) * u128::from(num);
-                if eligible(p.time_us, target, duration, num, den) {
+                let next = targets.get(current + 1).and_then(Value::as_u64);
+                if acquisition(p.time_us, target, duration, num, den, next) {
                     let name = format!("target-{current:02}");
                     let meta = save_pair(root, base, &row, &name)?;
-                    selected.push(json!({"directory":name,"targetUs":target,"decoded":p,"pair":meta,"firstPaintOffsetUs":first_paint}));
+                    selected.push(json!({"directory":name,"targetUs":target,"nextTargetUs":next,"decoded":p,"pair":meta,"firstPaintOffsetUs":first_paint}));
                     fs::write(
                         root.join("selection.json"),
                         serde_json::to_vec_pretty(&selected).unwrap(),
@@ -393,16 +569,15 @@ pub fn select(root: &Path) -> Result<Value, String> {
                     if current == targets.len() {
                         return Ok(json!({"selected":selected,"verdict":"SELECTED_NOT_JUDGED"}));
                     }
-                    // An entry frame may also be the FIRST eligible interior frame.
-                    // Reuse that exact raw pair rather than silently skipping it.
-                    continue;
-                } else if if target == 0 {
-                    p.time_us > ENTRY_FIRST_PAINT_MAX_US
-                } else {
-                    p.time_us > target && distance > 1_000_000 * u128::from(den)
-                } {
+                    // R17 entry overlap is the sole reuse exception. Distinct
+                    // interiors are separated by strict next-lower-edge bounds.
+                    if target == 0 {
+                        continue;
+                    }
+                    break;
+                } else if lower_reached(p.time_us, target, num, den) {
                     save_pair(root, base, &row, "missed-target")?;
-                    let stop = json!({"verdict":"STOP","reason":"first natural frame passed fixed target window without an eligible sample","targetUs":target,"firstTooLate":p,"k":k});
+                    let stop = json!({"verdict":"STOP","reason":"first natural candidate outside frozen acquisition coverage","targetUs":target,"nextTargetUs":next,"firstTooLate":p,"k":k});
                     fs::write(
                         root.join("selection-stop.json"),
                         serde_json::to_vec_pretty(&stop).unwrap(),

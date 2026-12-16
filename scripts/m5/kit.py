@@ -32,6 +32,7 @@ REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin
           'scripts/m5/observer.py','scripts/m5/coload_runner.py',
           'scripts/m5/registry.py','schemas/m5-identity-registry-v1.schema.json',
           'scripts/m5/native.py','scripts/m5/native_runner.py','scripts/m5/NATIVE-M2.md',
+          'scripts/m5/cadence.py','scripts/m5/CADENCE.md','cadence-diagnostic.json',
           'fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt',
           'fixtures/basketball-ograf-package/bball-lower-third/bball-lower-third.ograf.json',
           'fixtures/basketball-ograf-package/bball-sponsor-bug/bball-sponsor-bug.ograf.json',
@@ -102,6 +103,10 @@ def check_runtime(root):
         return dict(verdict='PASS',proof=proof,evidence='canonical source/output verifier, not rendered pixels')
     except (OSError,ValueError,subprocess.SubprocessError) as error:return dict(verdict='FAIL',reason=str(error))
 
+def cadence_diagnostic_row():
+    return dict(status='PENDING',owner='Caleb',gate=False,measurements=None,
+                reason='diagnostic only: F6 hook identity/paint trace and ordinary raw FILL hash changes per phase; no timing threshold, qualification verdict or cause attribution')
+
 def dry_run(root,stage=None,runtime_checker=check_runtime):
     if stage is None:
         head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
@@ -120,6 +125,7 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         'nativeTransfer':row('PENDING','Caleb','required M2 Cancel/Folder/ZIP/repeat/Reveal plus live API/output no-hang run; RUN-M5-NATIVE.command'),
         'ndiF1F7':row('PENDING','Caleb','physical M2 NDI receiver/reference comparison; receiverPreparation must be resolved first'),
         'recoveryOnM2':row('PENDING','Caleb','real R targets are built, not run or qualified on the M2 by inventory'),
+        'cadenceDiagnosticOnM2':cadence_diagnostic_row(),
         'coLoadObserver':row('PASS' if all((root/'scripts/m5'/name).is_file() for name in ('observer.py','coload_runner.py')) else 'PENDING','K','observer/launcher source inventory only; sampled replacement scope ADR0169, not live qualification'),
         'coLoadReceiver':row('STOP','R/K',RECEIVER_STOP),
         'coLoadOnM2':row('PENDING','Caleb','blocked on coLoadReceiver, then measured M2 noComms/RSS/oracle qualification; no observer path prompt'),
@@ -135,7 +141,7 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         from evidence import software_rows
         readiness.update(software_rows(root,head))
     except subprocess.CalledProcessError:pass # Logic-only unit fixture is not a source checkout.
-    statuses=[r['status'] for r in readiness.values()]
+    statuses=[r['status'] for r in readiness.values() if r.get('gate',True)]
     verdict='FAIL' if 'FAIL' in statuses else 'STOP' if 'STOP' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
     return dict(inventory,verdict=verdict,readiness=readiness,
                 stage=str(stage),sourceReadiness=source,runtime=runtime)
@@ -175,6 +181,11 @@ def package(stage,candidate=False):
     shutil.copy2(ROOT/'scripts/m5/README.md',stage/'README.md')
     head=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()
     (stage/'VERSION').write_text(head+'\n')
+    cadence_source=ROOT/'target/m5-evidence'/head/'cadence.json'
+    from evidence import read
+    studio=json.loads(read(cadence_source.parent,'cadence.json')) if cadence_source.is_file() else None
+    if studio is not None and studio.get('head')!=head:raise ValueError('cadence evidence belongs to another head')
+    (stage/'cadence-diagnostic.json').write_text(json.dumps(dict(head=head,gate=False,causeAttributed=False,studio=studio,physicalM2=cadence_diagnostic_row()),indent=2)+'\n')
     # R supplies these actual executable tests; never infer a pass from their absence.
     for name in ('cef_designed_protocol','designed_recovery'):
         destination=stage/'bin/tests'/name;destination.parent.mkdir(exist_ok=True)

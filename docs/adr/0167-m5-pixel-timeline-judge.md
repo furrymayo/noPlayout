@@ -170,6 +170,58 @@ calling a pixel judge. Unit controls select 250000 and refuse 250001; interior
 boundary controls remain unchanged. No replay is a fresh positive or re-sample.
 Rollback is to withhold qualification and retain evidence, not alter timing.
 
+## R18 amendment: interior coverage at actual identity
+
+Franky's r18 ruling (2026-12-15) closes natural-04 as retained diagnostic.
+Its seven exact PASS pairs and all original trace/raw hashes remain evidence,
+but do not qualify a new series. The F6 IN target750000 miss (next782690 at k482)
+measures paint cadence under the old coverage rule, not M5 pixel equivalence.
+No protected timing cause is attributed or setting changed by this amendment.
+
+For a NONZERO, NON-END target T, retain the FIRST decodable natural frame
+matching fixture, revision, actual applied action and segment with:
+
+- `T - one nominal frame <= actualTimeUs <= T + 250000`;
+- `actualTimeUs < next frozen target - one nominal frame`, if there is a next
+  target in the same segment (a strict rational comparison, never rounded);
+- `actualTimeUs <= declared segment duration`.
+
+The inclusive250000-us upper extension is the same harness-declared K2g
+E-057/ADR0068 bound as r17. It is coverage, NOT a judge or timing tolerance.
+Entry targets retain r17; an end target T=duration retains its existing r17
+one-frame eligibility within duration. Frozen targets strictly increase. A
+frame serves only one interior target; r17's entry/interior overlap remains
+the sole reuse exception. No matching candidate in the declared span means STOP, never
+permission to choose a replacement, change a target or re-sample the series.
+
+All new comparisons render and judge at the frame's OWN decoded identity,
+including interior/end frames. The acquisition receipt retains declared T,
+actual time, signed offset, comparison time and next target. The pixel judge,
+normalization, fixed exclusion, LSB rules, clocks and deadlines do not change.
+Legacy r17 predicates remain named/documented controls and the end-target rule;
+new live positives use the r18 predicate. No earlier assertion is weakened.
+
+Controls: replay the original natural-04 F6 IN trace and original missed raw
+pair offline. The old STOP stays intact; r18 selects k482/time782690 WITHOUT
+pixel judging. Unit controls cover T+250000 selected, T+250001 STOP, strict next
+lower edge and no shared interior frame. Natural-05 freezes the same eight
+fixtures, order, targets and twenty F6 points plus these rules BEFORE capture.
+Reused exports require receipt-hash AND unchanged-source proof; otherwise use
+fresh real Edit API exports (including after accepted source integration).
+
+Cadence is descriptive only, never a gate. Every F6 phase records observed
+distinct paint count, rate and maximum inter-paint gap from matching identity
+trace plus actual paint metadata. One separately declared, detached ordinary
+non-hook F6 natural run records raw-FILL hash changes per output slot with exact
+owned cleanup. Report both methods, spans, null/absent observations and limits;
+hash changes are a content proxy, not proof of every paint. Do not attribute
+cause or tune anything. Package both Studio records with a separate non-gating,
+Caleb-owned physical row; it remains PENDING until his actual M2 run fills it.
+See `scripts/m5/CADENCE.md` for the explicit observation/rate/gap definitions.
+
+Rollback: preserve all evidence and withhold qualification/push, not alter the
+protected timing path or silently count natural-04 toward natural-05.
+
 ## Alternatives considered
 
 NDI metadata, nearest-looking frame selection, a configurable bad-pixel allowance or calling

@@ -25,7 +25,7 @@ import uuid
 ROOT=Path(__file__).resolve().parents[2]
 # Harness-only K2g renderer-healthy no-paint bound (E-057/ADR0068), parent r17.
 ENTRY_FIRST_PAINT_MAX_US=250000
-ACQUISITION_RULE=dict(entry='first decodable matching fixture/revision/action/segment',entryMaxUs=ENTRY_FIRST_PAINT_MAX_US,interior='unchanged one nominal frame; first eligible',actionBinding='actual successful natural dispatch receipt')
+ACQUISITION_RULE=dict(entry='first decodable matching fixture/revision/action/segment',entryMaxUs=ENTRY_FIRST_PAINT_MAX_US,interior='r18 first eligible: T-one nominal frame through T+250000us, strictly before next lower edge, within duration',interiorMaxLateUs=250000,endTarget='r17 one nominal frame within duration',frameReuse='entry/interior overlap only',comparison='actual decoded identity for every target',actionBinding='actual successful natural dispatch receipt')
 
 class Control:
     def __init__(self,command,request):self.command=command;self.request=request
@@ -56,12 +56,39 @@ def positive_entry(receipt):
     return 'natural'
 
 def sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den,action=None):
+    """R17 legacy/end-target predicate retained unchanged for prior controls."""
     if not 0<=target<=duration or rate_num<=0 or rate_den<=0:raise ValueError('target outside declared segment/rate')
     time_us=patch['timeUs']
     return (patch['fixture'],patch['revision'],patch['segment'])==(fixture,revision,segment) and (action is None or patch['action']==action) and 0<=time_us<=duration and (time_us<=ENTRY_FIRST_PAINT_MAX_US if target==0 else abs(time_us-target)*rate_num<=1000000*rate_den)
 
 def comparison_target_us(sample):
+    """R17 comparison control; new positives use comparison_identity_us."""
     return sample['decoded']['timeUs'] if sample['targetUs']==0 else sample['targetUs']
+
+def acquisition_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den,action=None,next_target=None):
+    if not 0<=target<=duration or rate_num<=0 or rate_den<=0:raise ValueError('target outside declared segment/rate')
+    if next_target is not None and not target<next_target<=duration:raise ValueError('next frozen target must strictly increase within duration')
+    if target in (0,duration):return sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den,action=action)
+    time_us=patch['timeUs']
+    matches=(patch['fixture'],patch['revision'],patch['segment'])==(fixture,revision,segment) and (action is None or patch['action']==action)
+    lower=time_us>=target or (target-time_us)*rate_num<=1000000*rate_den
+    before_next=next_target is None or (next_target-time_us)*rate_num>1000000*rate_den
+    return matches and 0<=time_us<=duration and lower and time_us<=target+250000 and before_next
+
+def comparison_identity_us(sample):
+    return sample['decoded']['timeUs']
+
+def record_phase_cadence(case,plan):
+    from cadence import identity_cadence
+    try:
+        sender=json.loads((case/'sender-receipt.json').read_text());positive_entry(sender)
+        identity=dict(fixture=plan['fixture'],revision=plan['revision'],segment=plan['segment'],action=sender['response']['dispatched']['seq'])
+        rows=[json.loads(line) for line in (case/'selection-trace.jsonl').read_text().splitlines()]
+        result=identity_cadence(rows,identity)
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        result=dict(status='UNAVAILABLE',reason=str(error),gate=False,causeAttributed=False)
+    write(case/'cadence.json',result)
+    return result
 
 def capture_action(receipt,png):
     value=receipt.get('m5IdentityAction')
@@ -85,13 +112,20 @@ def quiet():
     from evidence import quiet as wait
     wait()
 
+def capture_environment(env,registry,out,identity_enabled=True):
+    env=dict(env)
+    for key in ('NOPLAYOUT_M5_IDENTITY_REGISTRY','NOPLAYOUT_M5_TEST_HOOKS','__NOPLAYOUT_M5_IDENTITY'):env.pop(key,None)
+    env.update(NOPLAYOUT_DUMP_PAINTS=str(out/'dump'),NOPLAYOUT_DUMP_CROP='0,0,1920,1080',NOPLAYOUT_DUMP_AFTER=str(out/'capture-start'))
+    if identity_enabled:env.update(NOPLAYOUT_M5_IDENTITY_REGISTRY=str(registry),NOPLAYOUT_M5_TEST_HOOKS='1',__NOPLAYOUT_M5_IDENTITY='1')
+    return env
+
 @contextmanager
-def engine(binary,profile,registry,out,seed):
+def engine(binary,profile,registry,out,seed,identity_enabled=True):
     from identity_native import environment,settings,stop
     from api_author import Client
     quiet();port=settings(profile);env=environment(profile)
     (profile/'editor').mkdir();shutil.copytree(seed,profile/'editor/designed')
-    env.update(NOPLAYOUT_M5_IDENTITY_REGISTRY=str(registry),NOPLAYOUT_M5_TEST_HOOKS='1',__NOPLAYOUT_M5_IDENTITY='1',NOPLAYOUT_DUMP_PAINTS=str(out/'dump'),NOPLAYOUT_DUMP_CROP='0,0,1920,1080',NOPLAYOUT_DUMP_AFTER=str(out/'capture-start'))
+    env=capture_environment(env,registry,out,identity_enabled)
     log_path=out/'engine.log'
     with log_path.open('xb') as log:
         child=subprocess.Popen([str(binary)],env=env,stdout=log,stderr=log,start_new_session=True)
@@ -302,16 +336,18 @@ def preflight(authored,seed,hook,out,fixtures):
                     for step in phase['priorSteps']:
                         request=natural_request(step);response=ctl.request(request)
                         prior=dict(entryMode='natural',request=request,response=response);write(case/('prior-'+str(step)+'.json'),prior);positive_entry(prior)
-                played,samples=natural_samples(case,ctl,executable,plan,before_play=load,entry_request=phase['request'])
+                try:played,samples=natural_samples(case,ctl,executable,plan,before_play=load,entry_request=phase['request'])
+                finally:
+                    if fixture=='F6':record_phase_cadence(case,plan)
                 for sample in samples:
                     destination=case/sample['directory'];observed=sample['decoded']
                     write(destination/'sender-receipt.json',json.loads((case/'entry-receipt.json').read_text()))
                     (destination/'export.zip').write_bytes(archive);write(destination/'positive-source.json',dict(fixture=fixture,receipt=receipt))
                     expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][phase['segmentId']],timeUs=observed['timeUs'])
-                    if not sample_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][phase['segmentId']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen'],action=played['dispatched']['seq']):raise ValueError('selected frame outside fixed rule')
+                    if not acquisition_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][phase['segmentId']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen'],action=played['dispatched']['seq'],next_target=sample['nextTargetUs']):raise ValueError('selected frame outside frozen coverage')
                     action=editor_capture(client,destination,manifest,phase['segmentId'],observed['timeUs'])
-                    target=comparison_target_us(sample)
-                    write(destination/'acquisition-receipt.json',dict(declaredTargetUs=sample['targetUs'],comparisonTargetUs=target,decoded=observed,firstPaintOffsetUs=sample['firstPaintOffsetUs'],acquisition=ACQUISITION_RULE))
+                    target=comparison_identity_us(sample)
+                    write(destination/'acquisition-receipt.json',dict(declaredTargetUs=sample['targetUs'],actualTimeUs=observed['timeUs'],offsetUs=observed['timeUs']-sample['targetUs'],comparisonTargetUs=target,nextTargetUs=sample['nextTargetUs'],decoded=observed,firstPaintOffsetUs=sample['firstPaintOffsetUs'],acquisition=ACQUISITION_RULE))
                     write(destination/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=target,rateNum=plan['rateNum'],rateDen=plan['rateDen']))
                     value=bridge(destination,'pair',executable);results.append(dict(fixture=fixture,segment=phase['segmentId'],targetUs=sample['targetUs'],comparisonTargetUs=target,firstPaintOffsetUs=sample['firstPaintOffsetUs'],**value));write(out/'preflight.json',results)
                     if value['verdict']!='PASS':raise ValueError('actual natural lossless comparison failed; STOP; first sample retained, no re-sample')

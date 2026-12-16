@@ -74,6 +74,16 @@ no re-sample. Natural-04 freezes all eight fixtures and all twenty F6 points.
 The offline entryControl replays the closed trace and verifies its first matching
 identity against the original full raw pair; SELECTED_NOT_JUDGED is not pixel
 qualification. It never captures a replacement or invokes the pixel judge.
+R18 closes natural-04 (including its seven exact pairs) as diagnostic, never
+qualification credit. Natural-05's nonzero/non-end targets keep the rational
+T-one-frame lower edge, extend through T+250000us inclusive, stay strictly below
+the next frozen target's lower edge, and never exceed duration. Ends keep r17.
+Only entry/interior overlap may reuse a frame. Every comparison uses actual
+decoded time, with declared target/actual/offset preserved in a separate receipt.
+Old r17 predicate assertions stay intact as legacy/end controls; new positives
+use the explicit r18 predicate. No judge, clock, deadline or LSB rule changes.
+F6 hook/ordinary cadence and the separate Caleb-owned non-gating kit row follow
+CADENCE.md; those numbers neither qualify pixels nor attribute a timing cause.
 The historical first natural F4 attempt received a real 504 method timeout after
 5000 ms: Designed play completed after its 65000 ms segment, while the host bounds
 each method at 5000 ms. See runtime.ts:70-78,124-125 (Designed) and
