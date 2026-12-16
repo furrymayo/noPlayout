@@ -184,6 +184,10 @@ pub struct Lane {
     /// The last completed `submit` that took at least `SENDER_SLOW_NS`: `(started, took_ns)`.
     /// The monitor reports it if its sampling missed the submit while in flight.
     pub slow_done: Mutex<Option<(u64, u64)>>,
+    /// Every completed `submit` that took at least `SENDER_SLOW_NS` (`slow_done` keeps only the
+    /// last). Tests only: the oracle self-test bounds the monitor's `SenderStall` reports by it.
+    #[cfg(test)]
+    pub slow_submits: AtomicU64,
     pub k5: Mutex<K5State>,
     /// Snapshots this lane displaced from its own queue (newest wins) — the per-lane share of
     /// `Counters::submit_blocked`. The sender thread reads it across each `submit` to log a
@@ -355,6 +359,8 @@ impl Lane {
                 idle_from = now;
                 let took = now.saturating_sub(since);
                 if took >= crate::pacer::SENDER_SLOW_NS {
+                    #[cfg(test)]
+                    lane.slow_submits.fetch_add(1, Ordering::Relaxed);
                     *lane.slow_done.lock().unwrap_or_else(|p| p.into_inner()) = Some((since, took));
                 }
                 // A blocked send: later slots were offered and displaced while this `submit`

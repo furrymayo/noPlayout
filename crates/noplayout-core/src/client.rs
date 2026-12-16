@@ -232,12 +232,8 @@ mod tests {
 
     #[test]
     fn closed_port_is_unreachable() {
-        // Bind and drop to find a port that is very likely closed.
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // A port held bound but not listening: refused, and no other test can take it.
+        let (_held, port) = crate::test_ports::closed_tcp_port();
         let err = get_health(port, Duration::from_millis(500)).unwrap_err();
         assert!(matches!(err, ClientError::Unreachable { .. }), "{err}");
     }

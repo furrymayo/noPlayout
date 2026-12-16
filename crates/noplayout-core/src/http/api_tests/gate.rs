@@ -149,12 +149,7 @@ async fn gated_listener_on_loopback_needs_a_token_for_http_and_the_event_socket(
         crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
     );
     publisher.set_router(crate::http::router_with_settings(h.state.clone()));
-    let port = {
-        let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = crate::test_ports::reserve_http(crate::settings::Scope::Localhost);
     let lease = gated
         .apply(server(
             port,
@@ -238,12 +233,7 @@ async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_work
         crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
     );
     publisher.set_router(crate::http::router_with_settings(h.state.clone()));
-    let port = {
-        let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = crate::test_ports::reserve_http(crate::settings::Scope::Localhost);
     let lease = gated
         .apply(server(
             port,

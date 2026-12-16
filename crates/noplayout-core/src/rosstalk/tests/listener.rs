@@ -13,49 +13,9 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 
-async fn free_port() -> u16 {
-    tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-/// Reserve every socket before passing the actual listeners into the resource.
-/// Port 0 chooses TCP atomically; UDP/IPv6 collisions retry acquisition, never a test.
-async fn reserve_port(listener: &RossTalkListener, scope: Scope) -> u16 {
-    for _ in 0..100 {
-        let ip = if scope == Scope::Localhost {
-            Ipv4Addr::LOCALHOST
-        } else {
-            Ipv4Addr::UNSPECIFIED
-        };
-        let tcp = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
-        let port = tcp.local_addr().unwrap().port();
-        let udp = match UdpSocket::bind((ip, port)).await {
-            Ok(udp) => udp,
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
-            Err(e) => panic!("UDP reservation failed: {e}"),
-        };
-        let mut pairs = vec![(tcp, udp)];
-        if scope == Scope::Localhost {
-            let tcp = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await;
-            let udp = UdpSocket::bind((Ipv6Addr::LOCALHOST, port)).await;
-            match (tcp, udp) {
-                (Ok(tcp), Ok(udp)) => pairs.push((tcp, udp)),
-                (Err(e), _) | (_, Err(e)) if ipv6_loopback_unavailable(&e) => {}
-                (Err(e), _) | (_, Err(e)) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
-                (Err(e), _) | (_, Err(e)) => panic!("IPv6 reservation failed: {e}"),
-            }
-        }
-        return listener.use_prebound(pairs);
-    }
-    panic!("could not reserve a complete RossTalk socket set");
-}
-
 /// A rig with items 12 (channel 1, layer 1), 13 (channel 1, layer 2) and 5 (channel 2,
-/// layer 1), plus a listening RossTalk listener on a free port.
+/// layer 1), plus a listening RossTalk listener on a reserved port (`crate::test_ports`: the
+/// whole socket set is held from port 0 until the listener takes it over).
 async fn listening_rig(scope: Scope) -> (Rig, RossTalkListener, SocketAddr) {
     let rig = Rig::start(RigOptions::default()).await;
     for (name, hash_, ch, layer, take_id) in [
@@ -75,7 +35,7 @@ async fn listening_rig(scope: Scope) -> (Rig, RossTalkListener, SocketAddr) {
     let slot = Arc::new(OnceLock::new());
     slot.set(rig.handle.clone()).ok().unwrap();
     let mut listener = RossTalkListener::new(rig.health.clone(), slot);
-    let port = reserve_port(&listener, scope).await;
+    let port = crate::test_ports::reserve_rosstalk(scope);
     let lease = listener
         .apply(
             RossTalk {
@@ -284,7 +244,7 @@ async fn commands_before_the_playout_actor_exists_are_dropped_not_crashed() {
     let health = HealthState::new();
     let slot: Arc<OnceLock<crate::playout::PlayoutHandle>> = Arc::new(OnceLock::new());
     let mut listener = RossTalkListener::new(health.clone(), slot.clone());
-    let port = reserve_port(&listener, Scope::Anyone).await;
+    let port = crate::test_ports::reserve_rosstalk(Scope::Anyone);
     let lease = listener
         .apply(
             RossTalk {
@@ -433,7 +393,7 @@ async fn a_port_change_closes_clients_of_the_old_port_at_commit() {
         rig.wait_until(|| async { rig.health.snapshot().rosstalk.unwrap().tcp_clients == 1 })
             .await
     );
-    let new_port = free_port().await;
+    let new_port = crate::test_ports::reserve_rosstalk(Scope::Localhost);
     let lease = listener
         .apply(
             RossTalk {
@@ -585,10 +545,9 @@ async fn a_taken_ipv6_loopback_port_fails_the_step_and_leaves_no_ipv4_listener()
     }
     let health = HealthState::new();
     let mut listener = RossTalkListener::new(health.clone(), Arc::new(OnceLock::new()));
-    let port = free_port().await;
-    let taken = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port))
-        .await
-        .unwrap();
+    // The whole set is reserved; the test keeps `::1` TCP as "another program".
+    let port = crate::test_ports::reserve_rosstalk(Scope::Localhost);
+    let taken = crate::test_ports::lend_tcp((Ipv6Addr::LOCALHOST, port).into());
     let error = listener
         .apply(
             RossTalk {
@@ -609,13 +568,17 @@ async fn a_taken_ipv6_loopback_port_fails_the_step_and_leaves_no_ipv4_listener()
         "no IPv4 listener left behind"
     );
     assert!(UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok());
+    // Done with the failed port: drop the rest of its reservation (`::1` UDP) and the loan.
+    crate::test_ports::release(port);
     drop(taken);
-    // Anyone binds the IPv4 wildcard only: `::1` stays free.
+    // Anyone binds the IPv4 wildcard only: `::1` stays free. The control gets its own complete
+    // wildcard reservation; the released port above is never bound again.
+    let anyone_port = crate::test_ports::reserve_rosstalk(Scope::Anyone);
     let lease = listener
         .apply(
             RossTalk {
                 enabled: true,
-                port,
+                port: anyone_port,
             },
             Scope::Anyone,
         )
@@ -623,7 +586,7 @@ async fn a_taken_ipv6_loopback_port_fails_the_step_and_leaves_no_ipv4_listener()
         .unwrap();
     listener.commit(lease);
     assert!(
-        tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port))
+        tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, anyone_port))
             .await
             .is_ok()
     );
