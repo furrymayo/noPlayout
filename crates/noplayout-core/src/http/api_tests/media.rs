@@ -696,6 +696,34 @@ async fn settings_put_keeps_lan_hosts_unless_it_carries_the_launch_token() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn allow_at_device_cap_returns_approved_limit_title() {
+    let h = HttpRig::start().await;
+    let (mut gated, addr) = gated_listener(&h).await;
+    let snapshot = h.get("/api/v1/settings").await;
+    let rev = snapshot.body["rev"].as_u64().unwrap();
+    let mut full = snapshot.body["document"].clone();
+    let hosts: Vec<String> = (0..64).map(|i| format!("dev{i}.local:80")).collect();
+    full["media"]["lanImageHosts"] = json!(hosts);
+    let r = put_settings(addr, Some(LAUNCH), full, rev).await;
+    assert_eq!(r.status, 200, "64 hosts apply: {r:?}");
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/media/lan-hosts",
+        &[LAUNCH],
+        Some(json!({"host": "extra.local:80"})),
+    )
+    .await;
+    gated.shutdown().await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, media_wording::LAN_HOSTS_TOO_MANY)
+    );
+    assert_eq!(r.body["detail"], media_wording::LAN_HOSTS_TOO_MANY);
+    assert_eq!(h.settings.snapshot().document.media.lan_image_hosts, hosts);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn settings_media_section_is_additive_and_validated() {
     let h = HttpRig::start().await;
     let (mut gated, addr) = gated_listener(&h).await;

@@ -28,6 +28,13 @@ beforeEach(() => {
   store.engine.token = 'fixture-launch'; store.media = { media: [entry], notSaved: 1 };
   configureApi({ origin: () => 'http://engine.test' });
 });
+it('Allow at the device cap toasts D64-72 alone in the error tone', async () => {
+  const title = 'noPlayout already allows images from 64 devices on your network, the most it keeps. Remove one in ⚙ Settings → General → Images from your network, then try again.';
+  configureApi({ fetch: vi.fn(async () => Response.json({ title, kind: 'invalid' }, { status: 422 })) });
+  await run('allow');
+  expect(failureToast('allow')).toEqual([expect.objectContaining({ text: title, tone: 'error' })]);
+});
+
 for (const action of actions) {
   it.each([[404, 'notFound'], [409, 'conflict'], [422, 'invalid']] as const)(`${action}: refusal %s/%s shows the engine title with the right prefix`, async (status, kind) => {
     const title = "There's no other saved image of this web address to switch to. The current one stays in use.";

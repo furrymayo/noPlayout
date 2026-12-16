@@ -163,7 +163,13 @@ async fn write_lan_hosts(
             .await
             .map_err(|p| {
                 let status = StatusCode::from_u16(p.status).unwrap_or(StatusCode::CONFLICT);
-                ApiProblem::new(status, p.detail)
+                let message = p.extra["errors"]
+                    .as_array()
+                    .and_then(|errors| errors.first())
+                    .and_then(|error| error["message"].as_str());
+                let mut problem = ApiProblem::new(status, message.unwrap_or(&p.detail));
+                problem.detail = message.map(str::to_owned);
+                problem
             })?;
     }
     if let Some(playout) = s.playout.get() {
