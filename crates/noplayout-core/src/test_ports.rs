@@ -125,12 +125,16 @@ fn retry_attempt(e: &std::io::Error, windows: bool) -> bool {
 /// Port 0 picks the first TCP socket atomically; a collision on a later socket of the set
 /// (another family, UDP) retries the whole acquisition, never the test.
 fn reserve(scope: Scope, udp: bool) -> u16 {
+    reserve_within(scope, udp, MAX_ATTEMPTS)
+}
+
+fn reserve_within(scope: Scope, udp: bool, max_attempts: usize) -> u16 {
     let ips = ips(scope);
     // Keep each incomplete set's port-0 TCP socket (and any companions) bound so
     // the next port-0 pick cannot return the same rejected port. Never register it.
     let mut rejected = Vec::new();
     let mut last = None;
-    'attempt: for _ in 0..MAX_ATTEMPTS {
+    'attempt: for _ in 0..max_attempts {
         let first = bind_tcp(SocketAddr::new(ips[0], 0)).expect("bind a port-0 TCP socket");
         let port = first.local_addr().unwrap().port();
         let mut slots = HashMap::new();
@@ -177,7 +181,7 @@ fn reserve(scope: Scope, udp: bool) -> u16 {
     }
     let last = last.expect("exhaustion follows at least one retried bind error");
     panic!(
-        "could not reserve a complete socket set for {scope:?} in {MAX_ATTEMPTS} attempts; last error: {last}"
+        "could not reserve a complete socket set for {scope:?} in {max_attempts} attempts; last error: {last}"
     );
 }
 
@@ -459,12 +463,14 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "could not reserve a complete socket set for")]
+    #[should_panic(
+        expected = "could not reserve a complete socket set for Localhost in 8 attempts"
+    )]
     fn colliding_companion_sockets_eventually_exhaust_the_attempt_bound() {
         let _fault = bind_fault(|_, proto| {
             (proto == Proto::Udp).then(|| io::Error::from(ErrorKind::AddrInUse))
         });
-        reserve_rosstalk(Scope::Localhost);
+        reserve_within(Scope::Localhost, true, 8);
     }
 
     #[tokio::test]
