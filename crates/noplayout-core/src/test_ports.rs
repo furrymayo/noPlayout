@@ -20,6 +20,7 @@
 //! continuous ownership of the exact sockets the real bind uses.
 
 use crate::settings::Scope;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -86,6 +87,38 @@ pub(crate) fn reserve_rosstalk(scope: Scope) -> u16 {
     reserve(scope, true)
 }
 
+type BindFault = Box<dyn FnMut(SocketAddr, Proto) -> Option<std::io::Error>>;
+
+thread_local! {
+    static BIND_FAULT: RefCell<Option<BindFault>> = const { RefCell::new(None) };
+}
+
+struct FaultGuard;
+
+impl Drop for FaultGuard {
+    fn drop(&mut self) {
+        BIND_FAULT.with(|hook| *hook.borrow_mut() = None);
+    }
+}
+
+fn bind_fault(f: impl FnMut(SocketAddr, Proto) -> Option<std::io::Error> + 'static) -> FaultGuard {
+    BIND_FAULT.with(|hook| {
+        let mut hook = hook.borrow_mut();
+        assert!(hook.is_none(), "a bind fault hook is already installed");
+        *hook = Some(Box::new(f));
+    });
+    FaultGuard
+}
+
+fn injected_bind_error(addr: SocketAddr, proto: Proto) -> Option<std::io::Error> {
+    BIND_FAULT.with(|hook| hook.borrow_mut().as_mut().and_then(|f| f(addr, proto)))
+}
+
+/// A second socket of the set collided: drop this attempt and pick another port.
+fn retry_attempt(e: &std::io::Error, _windows: bool) -> bool {
+    e.kind() == std::io::ErrorKind::AddrInUse
+}
+
 /// Port 0 picks the first TCP socket atomically; a collision on a later socket of the set
 /// (another family, UDP) retries the whole acquisition, never the test.
 fn reserve(scope: Scope, udp: bool) -> u16 {
@@ -101,7 +134,7 @@ fn reserve(scope: Scope, udp: bool) -> u16 {
         for (i, ip) in ips.iter().copied().enumerate() {
             let addr = SocketAddr::new(ip, port);
             if i > 0 {
-                match bind_tcp(addr) {
+                match injected_bind_error(addr, Proto::Tcp).map_or_else(|| bind_tcp(addr), Err) {
                     Ok(s) => {
                         slots.insert((addr, Proto::Tcp), Slot::Tcp(s));
                     }
@@ -111,7 +144,9 @@ fn reserve(scope: Scope, udp: bool) -> u16 {
                 }
             }
             if udp {
-                match std::net::UdpSocket::bind(addr) {
+                match injected_bind_error(addr, Proto::Udp)
+                    .map_or_else(|| std::net::UdpSocket::bind(addr), Err)
+                {
                     Ok(s) => {
                         slots.insert((addr, Proto::Udp), Slot::Udp(s));
                     }
@@ -251,6 +286,168 @@ pub(crate) fn closed_tcp_port() -> (tokio::net::TcpSocket, u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{self, ErrorKind};
+    use std::rc::Rc;
+
+    #[test]
+    fn the_attempt_classifier_retries_wsaeacces_only_on_windows() {
+        let excluded = io::Error::from_raw_os_error(10013);
+        assert!(retry_attempt(&excluded, true));
+        assert!(!retry_attempt(&excluded, false));
+        for windows in [false, true] {
+            assert!(retry_attempt(
+                &io::Error::from(ErrorKind::AddrInUse),
+                windows
+            ));
+            assert!(!retry_attempt(
+                &io::Error::from(ErrorKind::PermissionDenied),
+                windows
+            ));
+            assert!(!retry_attempt(&io::Error::from(ErrorKind::Other), windows));
+        }
+    }
+
+    fn assert_rejected_ports_are_distinct_and_unregistered(rejected: &[u16], port: u16) {
+        let held = held();
+        for (i, rejected_port) in rejected.iter().enumerate() {
+            assert_ne!(*rejected_port, port);
+            assert!(!rejected[..i].contains(rejected_port));
+            assert!(!held.contains_key(rejected_port));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_excluded_udp_port_on_windows_picks_another_port_before_any_test_sees_it() {
+        for scope in [Scope::Localhost, Scope::Anyone] {
+            let rejected = Rc::new(RefCell::new(Vec::new()));
+            let seen = Rc::clone(&rejected);
+            let _fault = bind_fault(move |addr, proto| {
+                if proto != Proto::Udp {
+                    return None;
+                }
+                let mut seen = seen.borrow_mut();
+                if seen.contains(&addr.port()) {
+                    return Some(io::Error::from_raw_os_error(10013));
+                }
+                if seen.len() < 3 {
+                    seen.push(addr.port());
+                    return Some(io::Error::from_raw_os_error(10013));
+                }
+                None
+            });
+            let port = reserve_rosstalk(scope);
+            let rejected = rejected.borrow();
+            assert_eq!(rejected.len(), 3);
+            assert_rejected_ports_are_distinct_and_unregistered(&rejected, port);
+            {
+                let held = held();
+                let slots = held.get(&port).unwrap();
+                let primary = SocketAddr::new(ips(scope)[0], port);
+                assert!(matches!(
+                    slots.get(&(primary, Proto::Tcp)),
+                    Some(Slot::Tcp(_))
+                ));
+                assert!(matches!(
+                    slots.get(&(primary, Proto::Udp)),
+                    Some(Slot::Udp(_))
+                ));
+                let v6 = SocketAddr::new(Ipv6Addr::LOCALHOST.into(), port);
+                if scope == Scope::Localhost && slots.contains_key(&(v6, Proto::Tcp)) {
+                    assert!(matches!(slots.get(&(v6, Proto::Tcp)), Some(Slot::Tcp(_))));
+                    assert!(matches!(slots.get(&(v6, Proto::Udp)), Some(Slot::Udp(_))));
+                    assert_eq!(slots.len(), 4);
+                } else {
+                    assert_eq!(slots.len(), 2);
+                }
+            }
+            release(port);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_excluded_secondary_tcp_port_on_windows_picks_another_port() {
+        let rejected = Rc::new(RefCell::new(None));
+        let seen = Rc::clone(&rejected);
+        let _fault = bind_fault(move |addr, proto| {
+            if proto == Proto::Tcp && addr.ip() == IpAddr::V6(Ipv6Addr::LOCALHOST) {
+                let mut seen = seen.borrow_mut();
+                if seen.is_none() {
+                    *seen = Some(addr.port());
+                    return Some(io::Error::from_raw_os_error(10013));
+                }
+            }
+            None
+        });
+        let port = reserve_rosstalk(Scope::Localhost);
+        // If IPv6 loopback is unavailable and no secondary bind reaches the hook,
+        // only successful reservation is required.
+        if let Some(rejected) = *rejected.borrow() {
+            assert_rejected_ports_are_distinct_and_unregistered(&[rejected], port);
+        }
+        assert!(held().contains_key(&port));
+        release(port);
+    }
+
+    #[test]
+    fn a_colliding_companion_socket_never_retries_the_same_port() {
+        let rejected = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&rejected);
+        let _fault = bind_fault(move |addr, proto| {
+            if proto == Proto::Udp {
+                let mut seen = seen.borrow_mut();
+                if seen.len() < 5 {
+                    seen.push(addr.port());
+                    return Some(io::Error::from(ErrorKind::AddrInUse));
+                }
+            }
+            None
+        });
+        let port = reserve_rosstalk(Scope::Localhost);
+        let rejected = rejected.borrow();
+        assert_eq!(rejected.len(), 5);
+        assert_rejected_ports_are_distinct_and_unregistered(&rejected, port);
+        release(port);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    #[should_panic(expected = "UDP reservation of")]
+    fn other_platforms_still_fail_loudly_on_a_windows_permission_error() {
+        let _fault = bind_fault(|_, proto| {
+            (proto == Proto::Udp).then(|| io::Error::from_raw_os_error(10013))
+        });
+        reserve_rosstalk(Scope::Localhost);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    #[should_panic(expected = "UDP reservation of")]
+    fn other_platforms_still_fail_loudly_on_a_permission_error() {
+        let _fault = bind_fault(|_, proto| {
+            (proto == Proto::Udp).then(|| io::Error::from(ErrorKind::PermissionDenied))
+        });
+        reserve_rosstalk(Scope::Localhost);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[should_panic(expected = "UDP reservation of")]
+    fn windows_still_fails_loudly_on_a_non_retryable_error() {
+        let _fault =
+            bind_fault(|_, proto| (proto == Proto::Udp).then(|| io::Error::from(ErrorKind::Other)));
+        reserve_rosstalk(Scope::Localhost);
+    }
+
+    #[test]
+    #[should_panic(expected = "could not reserve a complete socket set for")]
+    fn colliding_companion_sockets_eventually_exhaust_the_attempt_bound() {
+        let _fault = bind_fault(|_, proto| {
+            (proto == Proto::Udp).then(|| io::Error::from(ErrorKind::AddrInUse))
+        });
+        reserve_rosstalk(Scope::Localhost);
+    }
 
     #[tokio::test]
     async fn a_reserved_port_refuses_connects_and_other_binds_until_taken() {
