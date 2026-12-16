@@ -25,9 +25,10 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(rows['nativeTransfer']['owner'],'Caleb')
             self.assertEqual(rows['previewCapture']['status'],'PENDING')
             self.assertEqual(rows['previewCapture']['owner'],'E')
-            self.assertEqual(rows['receiverPreparation']['status'],'STOP')
-            self.assertEqual(rows['coLoadReceiver']['status'],'STOP')
-            self.assertIn('editor',rows['receiverPreparation']['reason'])
+            self.assertEqual(rows['receiverPreparation']['status'],'PENDING')
+            self.assertEqual(rows['coLoadReceiver']['status'],'PENDING')
+            self.assertIn('receipts required',rows['receiverPreparation']['reason'])
+            self.assertEqual(rows['softwareIntegration']['status'],'FAIL')
             for row in rows.values():
                 self.assertIn(row['status'],('PASS','FAIL','PENDING','STOP'))
                 if row['status'] in ('PENDING','STOP'):self.assertTrue(row['owner'])

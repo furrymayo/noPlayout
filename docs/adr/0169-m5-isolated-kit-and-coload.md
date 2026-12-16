@@ -322,6 +322,18 @@ first selected slot and wait for exact complete FILL/KEY sizes under the existin
 10s pairing bound. Never choose a later replacement frame. No source clock,
 host/deadline, existing timing/tolerance assertion or comparison rule changes.
 
+r24 amendment (2026-12-16, parent-authorized): `ready=true` means software integration
+is complete: the receiver pipeline is built/packaged and all K/R/E exact-head receipt
+rows PASS. Ordinary packaging and `inspect(require_ready=True)` require every row in
+`evidence.REQUIRED_SOFTWARE_ROWS` to PASS, with no failed row; inspection also binds the
+inventory-covered software summary head to VERSION. The retained same-head bootstrap
+candidate supplies producer artifact hashes before an ordinary kit exists, without
+reuse of earlier-head evidence. This is not physical qualification: native transfer,
+NDI, recovery, co-load, cadence and native authoring remain PENDING(Caleb), and the
+ready kit executes those checks. The unqualified candidate/NATIVE-only bootstrap is
+unchanged; a candidate remains PENDING and produces no archive. `scenarios.ready`
+is not changed by this amendment.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,

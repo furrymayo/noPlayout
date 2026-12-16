@@ -27,7 +27,7 @@ class ReceiverStopTests(unittest.TestCase):
             self.assertIn('exact-head built/packaged hashes',result['readiness'][name]['reason'])
             self.assertIn('source inventory is not proof',result['readiness'][name]['reason'])
             self.assertNotIn('publication STOP pending',result['readiness'][name]['reason'])
-            self.assertIn('implemented',result['readiness'][name]['reason'])
+            self.assertIn('receipts required',result['readiness'][name]['reason'])
             self.assertNotIn('unavailable',result['readiness'][name]['reason'])
         self.assertEqual(result['readiness']['ndiF1F7']['status'],'PENDING')
         self.assertEqual(result['readiness']['ndiF1F7']['owner'],'Caleb')

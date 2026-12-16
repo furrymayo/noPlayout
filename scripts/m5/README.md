@@ -33,6 +33,62 @@ R23 producer implementation (software controls, NOT a physical qualification):
   ADR0169 still permits only NATIVE on an unqualified candidate; resolving ordinary
   NDI/COLOAD bootstrap is a parent policy decision, not producer permission.
 
+Producer software receipts (r24 readiness amendment; software only):
+  Ordinary packaging requires previewCapture(E), apiExports(K), identityRegistry(K),
+  thirdPartyF7(K), receiverPreparation(K), coLoadReceiver(K) all PASS, with no FAIL
+  row. The one predicate is evidence.require_complete(rows, head). Head is exactly
+  40 lowercase hex characters; row heads are optional, but any present must match.
+  software_rows returns a head on every row. Ordinary inspection requires an
+  inventory-covered work/prepared/software.json with {head, rows}, head == VERSION
+  and the same predicate. Missing software fails integration even with review STOP.
+  No earlier-head reuse. Candidates still permit absent rows, remain PENDING and
+  create no archive; only their approved NATIVE bootstrap may launch.
+
+  The two new canonical JSON receipts are under target/m5-evidence/<head>/:
+    receiver-preparation.json and coload-receiver.json
+  Both use this contract (paths below are POSIX relative, SHA256 lowercase hex):
+    format: "m5-producer-software/1", head: <current head>
+    built: {"target/m5-tests/<target>": <sha256>} for ALL THREE targets:
+      m5_capture_pair, m5_ndi_transport, m5_coload_transport
+    package: {root: "target/kit/m5-<head>-bootstrap-01",
+      inventorySha256: <inventory.json sha256>, files: {<path>: <sha256>}}
+    files has exactly bin/tests/<target> for all three, plus
+      fixtures/frame-oracle/frame-oracle.ograf.json and
+      fixtures/frame-oracle/graphic.mjs.
+    controls: [{name: <target>, head: <current>, exitCode: 0,
+      log: <relative to evidence-head directory>, logSha256: <sha256>,
+      executable: "target/kit/m5-<head>-bootstrap-01/bin/tests/<target>",
+      executableSha256: <sha256>}]
+    lossless: {head: <current>, exitCode: 0,
+      log: <relative to evidence-head directory>, logSha256: <sha256>,
+      summary: <relative to evidence-head directory>, summarySha256: <sha256>}
+  Built, packaged and inventory hashes must agree with actual bytes; both ordinary
+  fixture source files must match the packaged bytes. Bootstrap VERSION must equal
+  head and be inventory-hashed. All inventory entries must be safe regular files;
+  the required artifacts' hashes are checked directly, without importing kit.inspect.
+  The retained bootstrap candidate, NOT a final ordinary kit, supplies these hashes:
+  collect fresh controls/receipts first, then assemble the same-head ordinary kit.
+  receiverPreparation requires capture_pair + ndi unit controls; coLoadReceiver
+  requires coload. Additional distinct controls from the three targets are allowed.
+  Run each packaged executable directly with libtest's default pretty output, e.g.
+    <packaged-executable> --test-threads=1
+  Logs must contain one nonempty successful libtest suite: running count, individual
+  ok/ignored lines and matching summary counts, exit 0. PASS labels, zero selected
+  cases, duplicate targets, failed suites and missing/empty logs refuse.
+  Parent writes the lossless summary from a fresh ALL-EIGHT natural preflight as
+    {head: <current>, verdict: "PASS", qualification: false,
+     results: [<unchanged receiver_adapter.preflight result rows>]}
+  Results must cover F1-F7 and F4-linked, each verdict PASS/processExitCode integer 0,
+  lossless.identityMatches/timeMatches true, lossless.absolute.passed true,
+  failedComponents integer 0 and comparedComponents positive integer. This reads
+  existing judge results; it changes no selector, comparison, acquisition or timing.
+  All receipt/JSON/log paths are contained regular non-symlink files; logs/JSON
+  retain the 4MiB bound. Binary hashes stream in 1MiB blocks, not bounded read().
+  Missing receipt => absent row; stale, empty, unsafe or refused receipt => FAIL.
+  UNIT parser fixtures test this contract only and never qualify a software kit.
+  These receipts do not certify physical NDI/native/recovery/co-load/cadence or
+  native authoring: those rows stay PENDING(Caleb), reviewAndStaging STOP(franky).
+
 Co-load ordinary workload (approved existing fixture, NOT Designed acceptance):
   The installed manifest is
     /Users/Shared/noplayout-kit-m5/fixtures/frame-oracle/frame-oracle.ograf.json
@@ -127,6 +183,7 @@ waiter in NOPLAYOUT_M5_QUIET_WINDOW, then run these source-only collection phase
   python3 scripts/m5/evidence.py api
   python3 scripts/m5/evidence.py smoke
   python3 scripts/m5/evidence.py inspect
+Explicit inspect requires complete software rows; native/api/smoke can collect incrementally.
 They use create-new logs/directories, refuse a dirty or changed head and write only
 under target/m5-evidence/<head> plus fresh private task-scratch engine profiles.
 API collection rebuilds the ordinary debug engine/output before exercising them.

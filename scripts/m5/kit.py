@@ -68,7 +68,8 @@ def safe_entry(name):
     return name
 
 def inspect(root,require_ready=True):
-    missing=[name for name in REQUIRED if not (root/name).is_file()]
+    required=REQUIRED+(['work/prepared/software.json'] if require_ready else [])
+    missing=[name for name in required if not (root/name).is_file()]
     errors=[]
     for item in root.rglob('*'):
         try:
@@ -85,9 +86,17 @@ def inspect(root,require_ready=True):
             if len(head)!=40 or any(c not in '0123456789abcdef' for c in head):errors.append('invalid head stamp')
             scenarios=json.loads((root/'fixtures/designed/acceptance/scenarios.json').read_text())
             if require_ready and scenarios.get('ready') is not True:errors.append('authoring scenarios not integrated')
+            if require_ready and not errors:
+                try:
+                    from evidence import obj,require_complete
+                    if 'work/prepared/software.json' not in inventory:raise ValueError('software summary not inventory covered')
+                    software=obj(root,'work/prepared/software.json')
+                    if software['head']!=head:raise ValueError('software summary head differs from VERSION')
+                    require_complete(software['rows'],head)
+                except (ValueError,OSError,KeyError,TypeError,AttributeError) as error:errors.append('invalid software readiness: '+str(error))
         except (ValueError,OSError):errors.append('invalid identity/scenario manifest')
     return dict(verdict='FAIL' if missing or errors else 'PASS',missing=missing,errors=errors,
-                evidence='inventory-only, not M2/NDI/authoring acceptance')
+                evidence='inventory/software integration only, not physical M2/NDI/authoring acceptance' if require_ready else 'inventory-only, not M2/NDI/authoring acceptance')
 
 def source_readiness(root) -> dict[str,Any]:
     missing=[name for name in BUILD_PRODUCTS if not (root/name).is_file() or (root/name).is_symlink()]
@@ -121,13 +130,10 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
         if len(head)!=40 or any(c not in '0123456789abcdef' for c in head):raise ValueError('invalid source head')
         stage=root/'target/kit'/('m5-'+head)
-    inventory=inspect(stage,require_ready=False);source=source_readiness(root);runtime=runtime_checker(root)
+    source=source_readiness(root)
+    inventory=inspect(stage,require_ready=not source['integrationBlocks']);runtime=runtime_checker(root)
     def row(status,owner,reason):return dict(status=status,owner=owner,reason=reason)
-    producer_sources=('ndi_matrix.py','native_matrix.py','capture_series.py','coload_receiver.py')
-    producers_present=all((root/'scripts/m5'/name).is_file() for name in producer_sources)
-    producer_status='PENDING' if producers_present else 'STOP'
-    producer_reason=('r23 producer source is implemented; exact-head built/packaged hashes, unit and lossless controls must be verified before software PASS; '
-                     'live M2 qualification is separate; source inventory is not proof') if producers_present else RECEIVER_STOP
+    producer_reason='exact-head built/packaged hashes, nonempty unit and lossless controls with all-eight natural receipts required; source inventory is not proof'
     readiness={
         'sourceBuildProducts':row('FAIL' if source['missingBuildProducts'] else 'PASS','K',
                                   'missing: '+', '.join(source['missingBuildProducts']) if source['missingBuildProducts'] else 'release binaries, CEF bundle and exact R test executables exist'),
@@ -141,20 +147,25 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         'recoveryOnM2':row('PENDING','Caleb','real R targets are built, not run or qualified on the M2 by inventory'),
         'cadenceDiagnosticOnM2':cadence_diagnostic_row(),
         'coLoadObserver':row('PASS' if all((root/'scripts/m5'/name).is_file() for name in ('observer.py','coload_runner.py')) else 'PENDING','K','observer/launcher source inventory only; sampled replacement scope ADR0169, not live qualification'),
-        'coLoadReceiver':row(producer_status,'K',producer_reason),
+        'coLoadReceiver':row('PENDING','K',producer_reason),
         'coLoadOnM2':row('PENDING','Caleb','blocked on coLoadReceiver, then measured M2 noComms/RSS/oracle qualification; no observer path prompt'),
         'thirdPartyF7':row('PENDING','K','real UI-authored F7 package and pinned ograf-server smoke required'),
         'apiExports':row('PENDING','K','exact-head real Edit API exports and native references required'),
-        'receiverPreparation':row(producer_status,'K',producer_reason),
+        'receiverPreparation':row('PENDING','K',producer_reason),
         'identityRegistry':row('PENDING','K','fresh actual authoring receipts and R-schema-validated registry required'),
         'nativeAuthoringAndBehaviours':row('PENDING','Caleb','scripted native F1-F7, linked-F4 and seven behaviour cases; no Studio picker probe'),
-        'reviewAndStaging':row('STOP','franky','K adapter not yet qualified; R publication hold lifted; staging/archive explicitly out of scope; no KIT READY or merge claim'),
+        'reviewAndStaging':row('STOP','franky','parent review/staging authorization pending; physical Caleb rows remain unqualified; no install/merge/release claimed'),
     }
+    from evidence import require_complete,software_rows
+    software={};head=None
     try:
         head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
-        from evidence import software_rows
-        readiness.update(software_rows(root,head))
+        software=software_rows(root,head);readiness.update(software)
     except subprocess.CalledProcessError:pass # Logic-only unit fixture is not a source checkout.
+    try:
+        require_complete(software,head)
+        readiness['softwareIntegration']=row('PASS','K','all six exact-head software receipt rows PASS; not physical qualification')
+    except ValueError as error:readiness['softwareIntegration']=row('FAIL','K',str(error))
     statuses=[r['status'] for r in readiness.values() if r.get('gate',True)]
     verdict='FAIL' if 'FAIL' in statuses else 'STOP' if 'STOP' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
     return dict(inventory,verdict=verdict,readiness=readiness,doubleClickOrder=DOUBLE_CLICK_ORDER,
@@ -190,6 +201,10 @@ def package(stage,candidate=False):
     if missing:raise ValueError('missing kit build dependencies: '+', '.join(missing))
     if not candidate and json.loads((ROOT/'fixtures/designed/acceptance/scenarios.json').read_text()).get('ready') is not True:raise ValueError('scenario integration is not ready; no archive produced')
     if subprocess.check_output(['git','-C',str(ROOT),'status','--porcelain'],text=True).strip():raise ValueError('source worktree is dirty; cannot stamp an archive with HEAD')
+    head=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()
+    from evidence import require_complete,software_rows
+    software=software_rows(ROOT,head)
+    if not candidate:require_complete(software,head)
     stage.mkdir(parents=True)
     profile=ROOT/'target/release'
     for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge'):
@@ -205,7 +220,6 @@ def package(stage,candidate=False):
     for name in LAUNCHERS:
         shutil.copy2(ROOT/'scripts/kit'/name,stage/name);(stage/name).chmod(0o755)
     shutil.copy2(ROOT/'scripts/m5/README.md',stage/'README.md')
-    head=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()
     (stage/'VERSION').write_text(head+'\n')
     cadence_source=ROOT/'target/m5-evidence'/head/'cadence.json'
     from evidence import read
@@ -218,8 +232,6 @@ def package(stage,candidate=False):
         shutil.copy2(ROOT/'target/m5-tests'/name,destination)
     recovery=stage/'bin/recovery/noplayout-engine';recovery.parent.mkdir()
     shutil.copy2(ROOT/'target/m5-tests/noplayout-engine-recovery',recovery)
-    from evidence import software_rows
-    software=software_rows(ROOT,head)
     if software:
         destination=stage/'work/prepared';destination.mkdir(parents=True)
         (destination/'software.json').write_text(json.dumps(dict(head=head,rows=software),indent=2)+'\n')
