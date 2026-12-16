@@ -362,3 +362,61 @@ The actual sheet, OS Finder presentation and M2/NDI picture are manual K evidenc
 Unit tests instead exercise real state/worker/filesystem/process paths and a parent
 obtaining seam; mount tests exercise lifecycle/error/platform states with mocked
 IPC. Neither evidence class is substituted for the other.
+
+### 2026-12-16 D16 — approved vendored controlled picker; implementation preflight
+
+Caleb, 2026-12-16, relayed by Rayleigh on card t_c92bcadf:
+
+> on the export to folder decision, let's do the patch picker option now but then work to a native adapter if the patch picker seems to fail too much.
+
+D16 implements that decision as a reviewed, vendored patch of pinned rfd 0.17.2,
+specified in [ADR 0188](0188-vendored-rfd-controlled-folder-picker.md).
+It supersedes D15 item 1 (picker backend) and item 4 for Windows. D15 items 2, 3,
+5, 6, 7 and 8 remain: compiler bans, no open-picker deadline, single-flight,
+bounded staged I/O and atomic publication, bounded Reveal, and real-path tests.
+Linux keeps native folder export disabled: gtk3/portal backends are outside this
+patch. Caleb's no-app-hang condition still holds. This records authorization,
+not a claim that the patch is implemented or accepted. Status remains
+`proposed (accepted when Caleb approves the PR)`.
+
+Switch triggers to option 2 (native platform adapter), recorded by Rayleigh:
+
+- (a) any app hang/freeze attributable to the picker, in the M2 kit, on the bench or in the field;
+- (b) more than 2 review rework rounds on the patch itself;
+- (c) an rfd upgrade the patch can't follow cleanly.
+
+If a trigger fires, the adapter needs its own unsafe/platform design review
+before build. Review rounds on the patch so far: **0**. A preflight prerequisite
+block is not a review rework round or evidence that a switch trigger fired.
+
+The vendored package stays outside workspace members. Its tests must select its
+own published manifest/lockfile rather than testing a non-member's dev-dependencies
+from the workspace root. Published Cargo.toml lines 82–83 and Cargo.lock lines
+122–126 already declare/lock futures 0.3.31; reusing that unchanged upstream test
+dependency is not a new dependency introduced by the patch. No dev-dependency or
+upstream example is removed to force the gate green.
+
+The root lock change is limited to removing rfd's source/checksum lines. A broad
+resolver update also changed unrelated edges and was rejected; preserving those
+original edges passes the actual locked dependency-tree check with the local
+patch selected. The resolver attempt and both validation-context attempts are
+retained as preflight evidence, not behavioral REDs or picker failures.
+
+Rollback remains not integrating R11; integrated R10 D15 is the runtime fallback.
+
+#### D16 K additions — required native dismissal and Windows bench
+
+Retain the six M2 dry-run steps above. Add:
+
+7. On the isolated M2 kit, reopen the parented folder sheet and close-request Edit
+   while Choosing. Observe the actual sheet closes, Choosing ends with one
+   dismissed log and no failure dialog/fetch/write, and the app/engine remain
+   responsive. In a separate fresh run exit the app while Choosing; verify native
+   picker teardown and no abandoned child/task affecting the next launch. These
+   are real AppKit/dismissal checks, not substituted with the typed-value seam.
+8. On Caleb's Windows bench PC: native folder export → Cancel → pick → exists →
+   close Edit while picker open → dialog closes, app stays responsive. Observe the
+   existing native export controls and distinct named failures; keep the chosen
+   output untouched on exists and capture cancellation/dismissal lifecycle logs.
+   The required Windows CI owner-window/dismissal test is additional evidence,
+   not a replacement for this operator/Playout/engine responsiveness check.

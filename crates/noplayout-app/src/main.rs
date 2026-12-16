@@ -130,9 +130,21 @@ fn main() {
             editor_export::runtime::app_running(true);
             startup = BackgroundStartup::start(engine.clone());
         }
-        RunEvent::ExitRequested { .. } => editor_export::runtime::app_running(false),
+        RunEvent::ExitRequested { .. } => {
+            editor_export::runtime::app_running(false);
+            editor_export::picker::dismiss_on_exit();
+        }
+        RunEvent::WindowEvent { label, event, .. } => {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                editor_export::picker::dismiss_for_window(&label);
+            }
+        }
         RunEvent::Exit => {
             editor_export::runtime::app_running(false);
+            editor_export::picker::dismiss_on_exit();
             // Cancel/join first, so a startup racing Exit cannot publish an orphan child.
             drop(startup.take());
             if let Ok(mut engine) = engine.lock() {

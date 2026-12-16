@@ -1,6 +1,6 @@
 //! D12 local-only export materialization. No destination is accepted from JavaScript.
 mod http;
-mod picker;
+pub(crate) mod picker;
 pub(crate) mod reveal;
 pub(crate) mod runtime;
 use serde::Serialize;
@@ -20,15 +20,26 @@ pub(super) struct ExportError {
     code: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    platform_code: Option<i64>,
 }
 impl ExportError {
     fn new(code: &'static str) -> Self {
-        Self { code, target: None }
+        Self {
+            code,
+            target: None,
+            stage: None,
+            platform_code: None,
+        }
     }
     fn exists(target: &Path) -> Self {
         Self {
             code: "exists",
             target: target.file_name().map(|n| n.to_string_lossy().into_owned()),
+            stage: None,
+            platform_code: None,
         }
     }
 }
@@ -36,6 +47,7 @@ impl ExportError {
 #[serde(rename_all = "camelCase")]
 pub(super) enum ExportOutcome {
     Cancelled,
+    Dismissed,
     Written,
 }
 
@@ -109,9 +121,13 @@ async fn export_command(
             )
             .map_err(|_| ExportError::new("unavailable"))
     };
-    #[cfg(target_os = "macos")]
-    let parent = picker::choose(window.clone(), request_id.clone()).await?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let parent = match picker::choose(window.clone(), request_id.clone()).await? {
+        picker::Selection::Picked(path) => Some(path),
+        picker::Selection::Cancelled => None,
+        picker::Selection::Dismissed => return Ok(ExportOutcome::Dismissed),
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let parent: Option<PathBuf> = None; // disabled above; never invoke rfd on these platforms.
     let budget = runtime::write_budget(byte_length);
     if parent.is_some() {

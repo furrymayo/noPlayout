@@ -351,3 +351,43 @@ impl IDialog {
         Ok(dialog)
     }
 }
+
+// D16 helpers are additive: the upstream builders and their error policy stay intact.
+impl IDialog {
+    pub(crate) fn build_controlled_folder(opt:&FileDialog)->std::result::Result<Self,crate::controlled::PickError>{
+        use crate::controlled::{platform_error,PickError,PickErrorKind};
+        let dialog=Self::new_open_dialog(opt).map_err(|hr|platform_error("build",hr))?;
+        // SAFETY: newly created IFileOpenDialog, used only on its initialized STA.
+        unsafe{dialog.0.set_options(FOS_PICKFOLDERS)}.map_err(|hr|platform_error("setOptions",hr))?;
+        if let Some(path)=&opt.starting_directory{
+            let path=path.to_str().ok_or_else(||PickError::new(PickErrorKind::Platform,"setFolder",None))?;
+            let path=str_to_vec_u16(path.strip_prefix(r"\\?\").unwrap_or(path));
+            const IID:GUID=GUID::from_u128(0x43826d1e_e718_42ee_bc55_a1e261c37bfe);
+            let mut item=std::ptr::null_mut();
+            // SAFETY: NUL-terminated UTF16 path, correct IShellItem IID/output
+            // pointer, and initialized COM. Output is inspected only on success.
+            let hr=unsafe{SHCreateItemFromParsingName(path.as_ptr(),std::ptr::null_mut(),&IID,&mut item)};
+            if hr<0{return Err(platform_error("setFolder",hr));}
+            if item.is_null(){return Err(PickError::new(PickErrorKind::Platform,"setFolder",None));}
+            let item=IShellItem(item.cast());
+            // SAFETY: both owned COM objects remain live on their creating STA.
+            unsafe{dialog.0.set_folder(&item)}.map_err(|hr|platform_error("setFolder",hr))?;
+        }
+        dialog.set_title(&opt.title).map_err(|hr|platform_error("setTitle",hr))?;
+        Ok(dialog)
+    }
+
+    pub(crate) fn get_controlled_result(&self)->std::result::Result<PathBuf,crate::controlled::PickError>{
+        use crate::controlled::{platform_error,PickError,PickErrorKind};
+        // SAFETY: live IFileDialog on its STA; the existing repr(transparent)
+        // IShellItem matches the vtable output ABI and is read only on success.
+        unsafe{
+            let(d,v)=self.0.fd();let mut item=std::mem::MaybeUninit::<IShellItem>::uninit();
+            let hr=(v.GetResult)(d,item.as_mut_ptr());
+            if hr<0{return Err(platform_error("getResult",hr));}
+            if item.assume_init_ref().0.is_null(){return Err(PickError::new(PickErrorKind::Platform,"getResult",None));}
+            let item=item.assume_init();
+            item.get_controlled_path()
+        }
+    }
+}

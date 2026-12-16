@@ -130,6 +130,9 @@
 
 mod backend;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod controlled;
+
 mod file_handle;
 pub use file_handle::FileHandle;
 

@@ -43,6 +43,10 @@ export const wording_needed = {
   nativeName: "This file name can't be used, or the package is over the size limit. Try a different file name and export again.",
   nativeArchive: "The package couldn't be unpacked into a folder. Nothing was saved. Try exporting again, or turn on Zip.",
   nativeMacOnly: 'Saving straight to a folder is available on macOS only. On this computer, use Zip.',
+  // D16 provisional additions: Usopp t_dd18dcb0; not approved by capability approval.
+  nativePickerUnavailable: 'The folder picker is unavailable. Bring Edit to the front, then try again.',
+  nativePickerFailed: 'The folder picker failed. Try exporting again.',
+  nativeFolderPlatforms: 'Saving straight to a folder is available on macOS and Windows. On this computer, use Zip.',
   nativeRevealTitle: "Couldn't show file location",
   nativeRevealMissing: "This graphic's files couldn't be found in the library.",
   nativeRevealSpawn: "Your file browser couldn't be opened. Try again.",

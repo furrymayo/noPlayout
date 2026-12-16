@@ -115,6 +115,26 @@ impl Drop for IShellItem {
     }
 }
 
+impl IShellItem {
+    pub(super) fn get_controlled_path(&self)->std::result::Result<std::path::PathBuf,crate::controlled::PickError>{
+        use crate::controlled::{platform_error,PickError,PickErrorKind};
+        let mut name=std::ptr::null_mut();
+        // SAFETY: owned IShellItem on this STA, correct ABI/output pointer.
+        // Successful GetDisplayName allocates a NUL-terminated COM string.
+        let hr=unsafe{((*self.0).vtbl().GetDisplayName)(self.0.cast(),SIGDN_FILESYSPATH,&mut name)};
+        if hr<0{return Err(platform_error("displayName",hr));}
+        if name.is_null(){return Err(PickError::new(PickErrorKind::Platform,"displayName",None));}
+        // SAFETY: successful GetDisplayName supplies a valid NUL-terminated UTF16
+        // allocation. Inspect before freeing exactly once with CoTaskMemFree.
+        let value=unsafe{
+            let mut length=0;while *name.add(length)!=0{length+=1;}
+            let value=String::from_utf16(std::slice::from_raw_parts(name,length));
+            windows_sys::Win32::System::Com::CoTaskMemFree(name.cast());value
+        };
+        value.map(std::path::PathBuf::from).map_err(|_|PickError::new(PickErrorKind::Platform,"displayName",None))
+    }
+}
+
 #[repr(C)]
 struct IShellItemArrayV {
     base: IUnknownV,

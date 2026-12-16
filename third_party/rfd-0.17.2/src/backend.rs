@@ -29,11 +29,11 @@ mod linux;
 ))]
 mod gtk3;
 #[cfg(target_os = "macos")]
-mod macos;
+pub(crate) mod macos;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 #[cfg(target_os = "windows")]
-mod win_cid;
+pub(crate) mod win_cid;
 #[cfg(all(
     any(
         target_os = "linux",

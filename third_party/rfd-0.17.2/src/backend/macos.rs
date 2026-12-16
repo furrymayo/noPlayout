@@ -1,6 +1,6 @@
-mod file_dialog;
+pub(crate) mod file_dialog;
 mod message_dialog;
 
 mod modal_future;
 
-mod utils;
+pub(crate) mod utils;

@@ -181,7 +181,7 @@ impl FileDialog {
 ///  * WASM32
 #[derive(Default, Debug, Clone)]
 pub struct AsyncFileDialog {
-    file_dialog: FileDialog,
+    pub(crate) file_dialog: FileDialog,
 }
 
 impl AsyncFileDialog {

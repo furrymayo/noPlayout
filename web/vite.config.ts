@@ -1,5 +1,6 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { defaultClientConditions } from 'vite';
+import { defaultClientConditions, searchForWorkspaceRoot } from 'vite';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 // The Svelte UI lives in ui/ and builds to dist/ui, which the Tauri app embeds (tauri.conf.json).
@@ -21,7 +22,15 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     target: 'es2022',
   },
-  ...(mode === 'test' ? { resolve: { conditions: ['browser', ...defaultClientConditions] } } : {}),
+  ...(mode === 'test' ? {
+    resolve: { conditions: ['browser', ...defaultClientConditions] },
+    // About imports the real root NOTICE (including vendored dependencies).
+    // Keep Vite's default test workspace plus this exact file, not the whole repo.
+    server: { fs: { allow: [
+      searchForWorkspaceRoot(fileURLToPath(new URL('.', import.meta.url))),
+      fileURLToPath(new URL('../NOTICE', import.meta.url)),
+    ] } },
+  } : {}),
   test: {
     include: ['**/*.test.ts', '../host/**/*.test.ts'],
   },

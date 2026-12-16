@@ -2,7 +2,7 @@ use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSModalResponseOK;
 use std::path::PathBuf;
 
-mod panel_ffi;
+pub(crate) mod panel_ffi;
 
 use self::panel_ffi::Panel;
 use super::modal_future::ModalFuture;
