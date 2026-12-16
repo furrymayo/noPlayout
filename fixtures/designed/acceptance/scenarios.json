@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "ready": false,
+  "ready": true,
   "recordingsIntegrated": true,
   "evidence": "compiled native recordings; exact-head API/native software receipts and physical M2 acceptance are separate",
   "scenarios": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F4-linked"],

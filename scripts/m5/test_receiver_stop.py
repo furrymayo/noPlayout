@@ -1,8 +1,11 @@
 """R r11 publication STOP is not a missing implementation or a receiver PASS."""
+import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 import unittest
 from typing import Any
+import evidence
 import kit
 
 class ReceiverStopTests(unittest.TestCase):
@@ -21,7 +24,40 @@ class ReceiverStopTests(unittest.TestCase):
         self.assertNotIn('pending required Fable review',kit.RECEIVER_STOP)
     def test_editor_publication_stop_does_not_relabel_implemented_interface_or_physical_ownership(self):
         with tempfile.TemporaryDirectory() as tmp:
-            result:Any=kit.dry_run(kit.ROOT,Path(tmp)/'no-candidate',lambda _:dict(verdict='PASS'))
+            # Real source inventory and Git identity, deliberately no builds or receipts.
+            root=Path(tmp).resolve();stage=root/'no-candidate'
+            sources=('scripts/m5/ndi_matrix.py','scripts/m5/native_matrix.py',
+                     'scripts/m5/capture_series.py','scripts/m5/coload_receiver.py',
+                     'scripts/m5/observer.py','scripts/m5/coload_runner.py',
+                     'fixtures/designed/acceptance/scenarios.json')
+            for name in sources:
+                target=root/name;target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(kit.ROOT/name,target)
+                self.assertEqual(target.read_bytes(),(kit.ROOT/name).read_bytes())
+            def git(*args):
+                return subprocess.check_output(['git','-C',str(root),*args],text=True,stderr=subprocess.PIPE).strip()
+            git('init','--initial-branch=unit/readiness-inventory')
+            git('add','--','scripts','fixtures')
+            git('-c','user.name=UNIT','-c','user.email=unit@example.invalid','-c','commit.gpgsign=false','commit','-m','UNIT isolated readiness inventory')
+            head=git('rev-parse','HEAD');self.assertRegex(head,r'^[0-9a-f]{40}$')
+            self.assertNotEqual(root,kit.ROOT)
+            self.assertFalse((root/'target/m5-evidence'/head).exists())
+            self.assertEqual(evidence.software_rows(root,head),{})
+            result:Any=kit.dry_run(root,stage,lambda _:dict(verdict='PASS'))
+            self.assertEqual(evidence.software_rows(root,head),{})
+            self.assertFalse((root/'target/m5-evidence'/head).exists());self.assertFalse(stage.exists())
+            self.assertEqual(git('status','--porcelain'),'')
+            self.assertEqual(result['readiness']['softwareIntegration']['status'],'FAIL')
+            for name in evidence.REQUIRED_SOFTWARE_ROWS:
+                self.assertIn(name,result['readiness']['softwareIntegration']['reason'])
+            for name in ('receiverPreparation','coLoadReceiver'):
+                self.assertEqual(result['readiness'][name]['owner'],'K')
+            for name in ('nativeTransfer','ndiF1F7','recoveryOnM2','cadenceDiagnosticOnM2','coLoadOnM2','nativeAuthoringAndBehaviours'):
+                self.assertEqual(result['readiness'][name]['status'],'PENDING')
+                self.assertEqual(result['readiness'][name]['owner'],'Caleb')
+            self.assertEqual(result['readiness']['reviewAndStaging']['status'],'STOP')
+            self.assertEqual(result['readiness']['reviewAndStaging']['owner'],'franky')
+            self.assertEqual(result['verdict'],'FAIL')
         for name in ('receiverPreparation','coLoadReceiver'):
             self.assertEqual(result['readiness'][name]['status'],'PENDING')
             self.assertIn('exact-head built/packaged hashes',result['readiness'][name]['reason'])
