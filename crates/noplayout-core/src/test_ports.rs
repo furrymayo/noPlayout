@@ -530,11 +530,11 @@ mod tests {
             None
         });
         let port = reserve_rosstalk(Scope::Localhost);
-        // If IPv6 loopback is unavailable and no secondary bind reaches the hook,
-        // only successful reservation is required.
-        if let Some(rejected) = *rejected.borrow() {
-            assert_rejected_ports_are_distinct_and_unregistered(&[rejected], port);
-        }
+        // The hook runs before the IPv6 bind, so it is reached even without IPv6 loopback.
+        let rejected = rejected
+            .borrow()
+            .expect("the secondary TCP bind reached the hook");
+        assert_rejected_ports_are_distinct_and_unregistered(&[rejected], port);
         assert!(held().contains_key(&port));
         release(port);
     }
