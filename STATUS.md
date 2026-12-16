@@ -94,8 +94,11 @@ timeout on 5,000-item edits), none in the fixed classes; triage card t_5bb39226.
 **Known load limit of the debug core lib suite (t_5bb39226, Caleb 2026-12-14: out of scope):** four
 wall-clock tests (links `shared_gate_bounds…`, api `basketball…fifty_ms_gate`, review2 size caps,
 shows refused-last-show) are validated clean up to 1-min load ~120 on the 16-CPU Studio and known to
-fail intermittently at ≥140 (~10× oversubscribed). An uninstrumented re-run at load 23–96 was 40/40
-clean (t_a0b90691). The ±20% cadence band and the 10 s handle deadline stay as they are.
+fail intermittently at ≥140 (~10× oversubscribed). An uninstrumented re-run at in-run load
+22.7–179 was 40/40 clean (t_a0b90691). The 10 s handle deadline stays as it is. The two links
+cadence tests no longer use the wall-time ±20% floor: they check every clock boundary the actor
+passed (approved option i, t_8315cffb), which a starved actor can't fail and which also catches a
+re-arm-per-press clock starvation the old floor missed.
 `TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the
