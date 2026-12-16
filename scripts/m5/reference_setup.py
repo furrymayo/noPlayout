@@ -21,13 +21,13 @@ def prepare_reference(client,reference_ctl,archive_path,certified,program_import
         url=response.get('manifestUrl')
         # Read only the exact path already returned by the certified program import.
         if not isinstance(url,str) or url!=program_import.get('manifestUrl') or not url.startswith('/library/'+digest+'/') or any(c in url for c in ('..','?', '#','\\',':')):raise SetupStop('reference manifest URL differs from certified import')
-        manifest=client.request('referenceImportedManifest','GET',url)
-        if isinstance(manifest,bytes):manifest=json.loads(manifest)
+        manifest=reference_ctl.manifest(url)
+        if not isinstance(manifest,dict):raise SetupStop('reference manifest JSON object required')
         marker=manifest.get('v_noplayout_designed',{})
         if manifest!=certified['manifest'] or marker.get('documentId')!=certified['documentId'] or type(marker.get('documentRevision')) is not int or marker['documentRevision']!=certified['revision']:raise SetupStop('reference imported document identity or revision differs from certified export')
         after=hashlib.sha256(archive_path.read_bytes()).hexdigest()
         if after!=before:raise SetupStop('reference ZIP changed during import')
-        receipt=dict(verdict='PASS',scope='setup only, not pixels',qualification=False,archiveSha256=after,documentId=marker['documentId'],revision=marker['documentRevision'],documentHash=marker.get('documentHash'),contentHash=digest,manifestUrl=url,importResponseSha256=hashlib.sha256((out/'import-receipt.json').read_bytes()).hexdigest(),actualManifest=manifest)
+        receipt=dict(verdict='PASS',scope='setup only, not pixels',qualification=False,archiveSha256=after,archiveSha256Before=before,archiveSha256After=after,programContentHash=program_import['contentHash'],programManifestUrl=program_import['manifestUrl'],referenceContentHash=digest,referenceManifestUrl=url,documentId=marker['documentId'],revision=marker['documentRevision'],documentHash=marker.get('documentHash'),contentHash=digest,manifestUrl=url,importResponseSha256=hashlib.sha256((out/'import-receipt.json').read_bytes()).hexdigest(),actualManifest=manifest)
         atomic_json(out/'setup-binding-receipt.json',receipt)
         return receipt
     except SetupStop as error:

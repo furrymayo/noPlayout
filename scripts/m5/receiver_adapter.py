@@ -30,8 +30,47 @@ ENTRY_FIRST_PAINT_MAX_US=250000
 ACQUISITION_RULE=dict(entry='first decodable matching fixture/revision/action/segment',entryMaxUs=ENTRY_FIRST_PAINT_MAX_US,interior='r18 first eligible: T-one nominal frame through T+250000us, strictly before next lower edge, within duration',interiorMaxLateUs=250000,endTarget='r17 one nominal frame within duration',frameReuse='entry/interior overlap only',comparison='actual decoded identity for every target',actionBinding='actual successful natural dispatch receipt',pairing='r19 same epoch/inc/paintSeq/paintedAt; same slot else nearest KEY, ties earlier',pairBoundSeconds=10)
 
 class Control:
-    def __init__(self,command,request):self.command=command;self.request=request
+    def __init__(self,command,request,manifest_get=None):
+        self.command=command;self.request=request;self._manifest_get=manifest_get
     def __call__(self,*args):return self.command(*args)
+    def manifest(self,url):
+        if self._manifest_get is None:raise ValueError('manifest reader missing')
+        return self._manifest_get(url)
+
+def _manifest_path(url):
+    # Actual imports return an ordinary manifest.ograf.json basename. No URL
+    # parsing/normalization is allowed to turn another spelling into that path.
+    if not isinstance(url,str) or not re.fullmatch(r'/library/[0-9a-f]{64}/[A-Za-z0-9][A-Za-z0-9._-]*\.ograf\.json',url) or '..' in url:
+        raise ValueError('imported manifest path refused')
+    return url
+
+class _NoManifestRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        raise ValueError('manifest redirect refused')
+
+def _manifest_reader(origin,token,imported):
+    """Read only successful imports on the already PID-validated internal origin."""
+    bound=urlsplit(origin)
+    if bound.scheme!='http' or not bound.hostname or not ipaddress.ip_address(bound.hostname).is_loopback or bound.port is None or bound.username is not None or bound.password is not None or bound.path or bound.query or bound.fragment:
+        raise ValueError('manifest bound origin refused')
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoManifestRedirect())
+    def read(url):
+        path=_manifest_path(url)
+        if path not in imported:raise ValueError('manifest URL was not successfully imported')
+        target=origin+path
+        request=urllib.request.Request(target,method='GET',headers={'x-noplayout-token':token})
+        try:
+            with opener.open(request,timeout=90) as response:
+                if response.geturl()!=target:raise ValueError('manifest final URL differs')
+                if not 200<=response.status<300:raise ValueError('manifest HTTP status refused')
+                data=response.read(4*1024*1024+1)
+        except (urllib.error.URLError,OSError):
+            raise ValueError('manifest HTTP read refused') from None
+        if len(data)>4*1024*1024:raise ValueError('manifest response exceeds 4 MiB')
+        value=json.loads(data)
+        if not isinstance(value,dict):raise ValueError('manifest JSON object required')
+        return value
+    return read
 
 def positive_document(fixture,receipt,archive):
     """R16: structural domain check on the exact receipt-bound export, never pixels."""
@@ -164,13 +203,23 @@ def engine(binary,profile,registry,out,seed,identity_enabled=True,dumping=True,n
                 time.sleep(.1)
             else:raise ValueError('adapter startup bound exceeded')
             env['NOPLAYOUT_UI_TOKEN']=client.token
+            imported_manifests=set()
+            manifest_get=_manifest_reader(origin.scheme+'://'+origin.netloc,client.token,imported_manifests)
             def ctl(*args):
                 result=subprocess.run([str(binary),'ctl','--port',str(origin.port),*map(str,args)],env=env,capture_output=True,timeout=30)
                 if result.returncode:raise ValueError('owned playout API command failed; no token or raw response logged')
-                return json.loads(result.stdout)
+                response=json.loads(result.stdout)
+                if args and args[0]=='import' and isinstance(response,dict):
+                    url=response.get('manifestUrl');digest=response.get('contentHash')
+                    try:path=_manifest_path(url)
+                    except ValueError:pass # The reader refuses malformed import URLs.
+                    else:
+                        if isinstance(digest,str) and re.fullmatch('[0-9a-f]{64}',digest) and path.split('/')[2]==digest:
+                            imported_manifests.add(path)
+                return response
             # Same authenticated real /ctl route, using Client's existing 90s HTTP
             # bound instead of the CLI's 20s bound for a real 65s natural play.
-            yield client,Control(ctl,lambda body:internal.request('naturalPlay','POST','/api/v1/internal/ctl',body))
+            yield client,Control(ctl,lambda body:internal.request('naturalPlay','POST','/api/v1/internal/ctl',body),manifest_get)
         finally:
             try:stop(child)
             finally:
