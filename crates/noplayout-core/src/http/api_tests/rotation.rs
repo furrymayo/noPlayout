@@ -121,12 +121,7 @@ async fn rotation_closes_launch_sockets_with_policy_but_keeps_user_sockets_open(
     let old = token.current().unwrap();
     let (mut gated, publisher) = crate::http::RebindableServer::with_token(token.clone());
     publisher.set_router(crate::http::router_with_settings(state));
-    let port = crate::http::bind(0)
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = crate::test_ports::reserve_http(crate::settings::Scope::Localhost);
     let lease = gated
         .apply(server(
             port,

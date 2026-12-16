@@ -20,12 +20,7 @@ async fn lan_user_token_opens_events_but_never_the_monitor() {
     let _ = state.playout.set(h.rig.handle.clone());
     let (mut gated, publisher) = crate::http::RebindableServer::with_token(token);
     publisher.set_router(crate::http::router_with_settings(state));
-    let port = crate::http::bind(0)
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = crate::test_ports::reserve_http(crate::settings::Scope::Anyone);
     let lease = gated
         .apply(server(
             port,

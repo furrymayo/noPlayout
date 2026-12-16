@@ -61,9 +61,8 @@ async fn isolated_launch_scenario() {
             "launch-policy knobs must not select harness mode"
         );
         let mut doc = settings::Settings::default();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        doc.server.port = listener.local_addr().unwrap().port();
-        drop(listener);
+        // Held from port 0 until the store's public listener takes it over.
+        doc.server.port = crate::test_ports::reserve_http(doc.server.scope);
         fs::write(
             r.root.join("settings.json"),
             serde_json::to_vec(&doc).unwrap(),

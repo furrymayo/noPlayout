@@ -8,11 +8,10 @@ fn app() -> Router {
         get(|| async { Json(serde_json::json!({"ok":true})) }),
     )
 }
-async fn free_port() -> u16 {
-    let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
-    l.local_addr().unwrap().port()
+/// A port for `scope` held from port 0 until the server's bind takes it over
+/// (`crate::test_ports`), so no parallel test can take it in between.
+fn reserved(scope: Scope) -> u16 {
+    crate::test_ports::reserve_http(scope)
 }
 fn address(port: u16) -> SocketAddr {
     (Ipv4Addr::LOCALHOST, port).into()
@@ -22,14 +21,14 @@ async fn real_listener_holds_old_until_commit_plus_two_seconds_and_undo_closes_n
     let (mut server, publisher) = crate::http::RebindableServer::new();
     publisher.set_router(app());
     let old = Server {
-        port: free_port().await,
+        port: reserved(Scope::Localhost),
         scope: Scope::Localhost,
         access_token: None,
     };
     let lease = server.apply(old.clone()).await.unwrap();
     server.commit(lease);
     let new = Server {
-        port: free_port().await,
+        port: reserved(Scope::Localhost),
         ..old.clone()
     };
     let lease = server.apply(new.clone()).await.unwrap();
@@ -48,6 +47,12 @@ async fn real_listener_holds_old_until_commit_plus_two_seconds_and_undo_closes_n
             .0,
         200
     );
+    // The undo released `new`; the committed move goes to a freshly reserved port rather
+    // than re-binding the released one (a parallel test may hold it by now).
+    let new = Server {
+        port: reserved(Scope::Localhost),
+        ..old.clone()
+    };
     let lease = server.apply(new.clone()).await.unwrap();
     server.commit(lease);
     assert_eq!(
@@ -75,7 +80,7 @@ async fn same_port_policy_change_is_reversible_and_localhost_has_both_families()
     let (mut server, publisher) = crate::http::RebindableServer::new();
     publisher.set_router(app());
     let old = Server {
-        port: free_port().await,
+        port: reserved(Scope::Anyone),
         scope: Scope::Anyone,
         access_token: None,
     };
@@ -159,7 +164,7 @@ async fn launch_token_from_loopback_satisfies_the_access_token_gate_for_app_and_
         crate::token::LaunchToken::fixed(Some("launch-only".into())),
     );
     let config = Server {
-        port: free_port().await,
+        port: reserved(Scope::Localhost),
         scope: Scope::Localhost,
         access_token: Some("test_only_token_123".into()),
     };
@@ -231,7 +236,7 @@ async fn launch_token_from_loopback_satisfies_the_access_token_gate_for_app_and_
 async fn optional_access_token_covers_user_routes_but_does_not_replace_internal_launch_token() {
     let (mut server, publisher) = crate::http::RebindableServer::new();
     let config = Server {
-        port: free_port().await,
+        port: reserved(Scope::Localhost),
         scope: Scope::Localhost,
         access_token: Some("test_only_token_123".into()),
     };

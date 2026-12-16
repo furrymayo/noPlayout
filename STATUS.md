@@ -73,9 +73,15 @@ the on-air renderer can block painting for > 250 ms; K2g recovery restores the p
 0 in the final m1-502 pair). Output pacing was unaffected. Next: diagnostics-only follow-up
 t_68d562d2 (per-load timing, renderer tasks > 50 ms), 3 API repeats, then Caleb chooses B/C/D;
 no threshold change. Downgrading
-below **6bb4918** after a format change drops crash-restore; keep the journal. Known
-free-port flake sources remain in sibling RossTalk listener/settings tests and the
-`settings/listener_tests.rs` / `channels_settings_tests.rs` helpers (I5 review finding 4).
+below **6bb4918** after a format change drops crash-restore; keep the journal. Core lib
+tests hold every reserved port through handoff (`test_ports`, t_c6a3d84f); a free-port gap
+remains only in the cross-process integration tests `tests/token_persistence.rs` (a real
+engine process reads the port from `settings.json`) and the ignored real-CEF
+`tests/settings_startup.rs`. Loaded proof (core lib binary, 2 lanes × 10 per series, shared Mac):
+0 port-class failures in 60 branch runs (20 of them with 4 extra CPU burners) and 20 main runs.
+The full suite is not yet clean under load: `channels::process_tests` fake-child spawn
+deadlines and an events `lagged_socket` rev race (both on main too) and a diagnostics `"abc5"`
+random-content match still flake (card t_d7a50e5a).
 `TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the
