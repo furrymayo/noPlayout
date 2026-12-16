@@ -2,6 +2,81 @@ M5 acceptance tooling
 
 Status: tooling is partial. No KIT READY. No M2/NDI/CEF acceptance is claimed.
 
+R23 producer implementation (software controls, NOT a physical qualification):
+  RUN-M5-NDI keeps its runtime-path probe, first-F1 four-plane proof and existing
+  receiver gate first. It then freezes F4,F1,F2,F3,F5,F6,F7,F4-linked with the
+  unchanged phase/target plans. Each selected program sample must pass lossless
+  before independent reference/NDI four-plane judging. The producer retains only
+  the union of declared acquisition windows, with the original128-frame spool
+  cap and90s transport bound. An absent exact candidate/first KEY refuses; it
+  never substitutes another program sample. Dumping engines close and verified
+  phase compaction completes before cold editor imports/references begin.
+  native_matrix.py freezes F3 image/fit, all seven F5 kinds, and F7 update/custom
+  result cases from certified document IDs/assets/actions. Real ctl load/update/
+  custom results precede natural entry. F7's pure setField result is independently
+  projected through the real editor data API, with its own capture action receipt;
+  this is result-state coverage, NOT transient update/action animation coverage.
+  Unsupported action/history projections refuse instead of inventing a reference.
+  COLOAD starts one packaged m5_coload_transport receiver before measured samples;
+  it keeps cumulative decoded facts across phases, uses the unchanged receiver/
+  analyze rules and per-plane watchdog, and closes only its own transport child.
+  Settled common-plane watermarks, not file-write times, determine freshness.
+  The already-running isolated kit app must supply two configured owned sources
+  carrying the existing frame-oracle pattern for this cadence/alpha oracle. The
+  producer does not configure/start that app or substitute Designed identity
+  patches for the frame-oracle pattern. The approved ordinary fixture is packaged
+  byte-identically; manual workload preparation is described below. No automatic
+  product configuration protocol is added.
+  Installed kits use explicit packaged executables, never Cargo/developer targets.
+  Source/unit controls do not qualify an unbuilt/unpackaged/current-head lane.
+  scenarios.ready and all candidate/ordinary-launch guards remain unchanged.
+  ADR0169 still permits only NATIVE on an unqualified candidate; resolving ordinary
+  NDI/COLOAD bootstrap is a parent policy decision, not producer permission.
+
+Co-load ordinary workload (approved existing fixture, NOT Designed acceptance):
+  The installed manifest is
+    /Users/Shared/noplayout-kit-m5/fixtures/frame-oracle/frame-oracle.ograf.json
+  Its adjacent graphic.mjs is the complete module; no fonts, images, downloads
+  or other support assets are required by this existing fixture. Both files are
+  copied without text conversion and are required/hash-checked by kit inventory.
+  Before COLOAD, use existing import/load/play controls in the already-running
+  isolated kit app to import that fixture folder and play it on BOTH channels.
+  Load alone paints nothing. Do not invoke its freeze fault-injection action.
+  Both channels must be1920x1080 at60000/1001, with four program/standby renderers
+  and playout previews off, as required by the unchanged measurement contract.
+  Manually configure distinct, uniquely owned NDI source bases beginning with
+  NOPLAYOUT M5 followed by a space. Separate Fill/Key uses <base> FILL and
+  <base> KEY; Fill+Alpha uses <base>. Each channel's actual layout/fill type must
+  match its configured Health senders exactly; the receiver adopts no fallback.
+  The runner only discovers an already-running isolated kit engine/profile and
+  verifies its executable/inventory hash. It does not start/configure the app,
+  read a live/default/M4 profile, or borrow another kit's assets. Missing/stale/
+  unreadable facts still refuse. The candidate/ordinary-launch guard is unchanged.
+  This ordinary A/B/counter/alpha-ramp workload is only the continuous co-load
+  diagnostic. It never replaces F1-F7/linked-F4 Designed four-plane comparisons.
+
+Platform scope of new producer controls:
+  Windows CI runs ordinary workspace Clippy/all-targets and Cargo tests under
+  bash without an explicit Python setup. Portable Rust window/identity/cap
+  controls use no external executables. The NEW Python cross-check and raw-spool
+  file-writing controls are explicitly Unix-only; no pre-existing test is skipped.
+  Non-Unix raw-spool capture refuses as unsupported rather than probing df or
+  waiving the disk floor. Mac production retains its20GiB floor and all limits.
+  This is not a Windows runtime acceptance claim. The new setup-metadata Python
+  tests likewise explicitly cover the canonical POSIX descriptor-based classifier.
+  Permanent producer Python regressions use current requests/contracts only,
+  never historical Git lookup, fetch or external evidence. Historical RED source
+  executions remain separate retained evidence.
+
+Source-only invocations AFTER review, with fresh output directories and the
+approved quiet waiter (the worker does not run these live):
+  python3 scripts/m5/native_matrix.py --authored <certified-api-output> --seed <document-seed> --hook <recovery-engine> --pair-executable <m5_capture_pair> --output <new-output>
+  python3 scripts/m5/ndi_matrix.py --authored <certified-api-output> --seed <document-seed> --hook <recovery-engine> --pair-executable <m5_capture_pair> --ndi-executable <m5_ndi_transport> --judge-executable <m5-judge> --output <new-output>
+The second invocation still runs the runtime/F1 front gates first. On Studio the
+recorded NDI_RUNTIME_ABSENT_STUDIO is unchanged: no live transport, installation,
+runtime selection or search-path change is authorized. The sealed natural09
+series stays on its original execution head; never rerun/rejudge/relabel it.
+
 R21 (ADR0186): natural-07 is closed diagnostic evidence, zero qualification
 credit; its two later pairs remain unjudged. No repair/resume. Before the first
 editor reference of each phase, import the exact certified ZIP through the cold
@@ -15,13 +90,13 @@ r17-r20 policies, never a repaired old attempt.
 NDI runtime absence on the Studio is NDI_RUNTIME_ABSENT_STUDIO, with real probe
 output; do not install, copy, select or change search paths. The operator order
 now starts with RUN-M5-NDI.command: runtime found/searched paths, an actual F1
-four-plane front positive, existing receiver-gate oraclePassed, then the long
-natural LOSSLESS series. Native/cadence/physical diagnostics follow. Runtime
+four-plane front positive, existing receiver-gate oraclePassed, then the all-eight
+NDI matrix with per-sample lossless prerequisites. Native/cadence/physical diagnostics follow. Runtime
 absence on the operator machine stops the lane. Package the explicit transport
 and lossless bridge executables; no operator-side Cargo/target discovery.
 The front positive is F1 only and is NOT all-fixture NDI or continuous co-load
 qualification. The original full-matrix and candidate/ready guards remain;
-missing matrix wiring remains STOP. No claim that the first-minute live SDK
+matrix execution is still unqualified. No claim that the first-minute live SDK
 path has run on the Studio or M2. Candidate inventory/dry run is not acceptance.
 
 R20 storage/lifetime policy (ADR0185): natural-06 is closed infrastructure
@@ -209,10 +284,10 @@ childRestarts counts observed role-replacement intervals per ADR0169, not every 
 spawn. Helpers' PID+birth churn is informational helper-churn.jsonl, not judged.
 Operator phase prompts do not suspend sampling or reset the observer.
 
-Live oracle wiring is STOP(R/K), not Caleb's task: the future independent
-producer must write this run's receiver/<phase>.json envelope with runId, phase,
-writtenUnixMs and all sources, each with source/rateNum/rateDen/report.pass.
-Missing, mismatched or stale files fail; connectivity is never substituted.
+The r23 independent producer writes this run's receiver/<phase>.json envelope
+with runId, phase, actual-frame writtenUnixMs and every exact configured source,
+each with source/rateNum/rateDen and the full original oracle report.
+Missing, mismatched or stale inputs fail; connectivity is never substituted.
 R r11 supplies both identity planes and the capture-bound action receipt. Its review
 hold is lifted by r12; only actual independent receiver execution can now qualify
 this consumer. The lossless preflight is explicitly labelled, never copied into an
@@ -238,9 +313,9 @@ inventory hash, writer receipt, schema hash and source head. A missing, altered,
 stale or symlinked input refuses launch; there is no ordinary-engine fallback.
 Startup controls are software evidence only, not full recovery or M2 acceptance.
 
-1. RUN-M5-NATIVE.command: set up the two packaged test graphics; Cancel, Folder, ZIP, repeat and Reveal are checked. Allow up to1230s of app time plus manual confirmations.
-2. RUN-M5-AUTHOR.command: author the seven fixtures, linked clock and behaviours; complete each native picker. Nine cases each have a330s app bound and30s read-back bound; M2 elapsed time is not yet measured.
-3. RUN-M5-NDI.command: STOP in this candidate. The receiver adapter must pass Studio first; neither a working M2 duration nor turnkey capture is established. Do not supply raw files manually.
+1. RUN-M5-NDI.command: guarded on this unqualified candidate. Producer source/unit controls are not live NDI qualification; real M2 positives and duration remain pending. Do not supply raw files manually.
+2. RUN-M5-NATIVE.command: set up the two packaged test graphics; Cancel, Folder, ZIP, repeat and Reveal are checked. Allow up to1230s of app time plus manual confirmations.
+3. RUN-M5-AUTHOR.command: author the seven fixtures, linked clock and behaviours; complete each native picker. Nine cases each have a330s app bound and30s read-back bound; M2 elapsed time is not yet measured.
 4. RUN-M5-RECOVERY.command: only with that qualified follow-up kit, run both recovery targets and retain both receipts. Each target has a600s runner bound; current physical elapsed time is not yet measured.
 5. RUN-M5-COLOAD.command: only after receiver wiring is qualified, confirm noComms and follow the entry/leave prompts. Ten minutes baseline, ten minutes Edit and ten minutes after, plus readiness prompts; leave within the logged five-second window.
 6. Return each new results directory, including failures and screenshots. Never return work/profiles or token/settings files. THIRDPARTY is the refreshed Studio software lane; no extra M2 Docker run is requested.
@@ -282,7 +357,7 @@ Remaining blockers
   Picker inputs require NOPLAYOUT_M5_INPUTS inside the same allowed scratch/kit boundary.
   D6: no Studio picker probe. First exercise is Caleb's M2 run; the launcher offers a
   plain manual native-picker fallback and retains the path/confirmation in run logs.
-  Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
+  Behaviour authoring and physical capture/delta/reference execution remain unqualified.
   R's targets exist; functional CEF coverage is partial (ADR0154). `cef_designed_protocol`
   runs restore-500 fallback, forged persisted-frontier fallback (older cut and load frontier),
   held A/B/C overlap (C-after-cut AND C-while-A-held/empty-tail variants), checkpoint-state
@@ -310,12 +385,12 @@ Remaining blockers
   never the ordinary on-air engine. Runtime variables alone cannot enable these hooks.
   `NOPLAYOUT_BIN`/`NOPLAYOUT_HOST_DIR` locate kit binaries/pages; probe inputs are embedded.
   Item 11 (M2 kill/rebuild/second kill with NDI evidence) is not yet exercised.
-  Live co-load receiver production remains open; the r8 observer consumer is packaged.
+  Persistent receiver source/unit controls exist; live co-load qualification remains open.
   E preview/capture restoration is qualified only by the exact-head native-suite row,
   not by the candidate inventory. F4 linked selectors and unit are wired.
   AUTHOR includes isolated F1-F7/linked-F4 plus the seven behaviour cases and native
   ZIP read-back. Physical execution is pending Caleb; ready=false still prevents
-  an archive/ordinary launch while the receiver preparation seam is unresolved.
+  an archive/ordinary launch while receiver qualification/policy remains unresolved.
   M2 Aqua/noComms run, four CI lanes and Usopp visual review.
 
 ADRs0166-0169 describe evidence classes and the fail-closed boundaries. Never label

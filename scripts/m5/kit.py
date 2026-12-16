@@ -21,15 +21,21 @@ RECEIVER_STOP=('R r11 editor identity interface is implemented and reviewed; '
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
 DOUBLE_CLICK_ORDER=['RUN-M5-NDI.command','RUN-M5-NATIVE.command','RUN-M5-AUTHOR.command','RUN-M5-RECOVERY.command','RUN-M5-COLOAD.command']
+COLOAD_FIXTURE_FILES=['fixtures/frame-oracle/frame-oracle.ograf.json','fixtures/frame-oracle/graphic.mjs']
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
     'target/release/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
     'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery','target/m5-tests/noplayout-engine-recovery',
-    'target/m5-tests/m5_capture_pair','target/m5-tests/m5_ndi_transport']
+    'target/m5-tests/m5_capture_pair','target/m5-tests/m5_ndi_transport','target/m5-tests/m5_coload_transport']
 REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin/noplayout-oracle','bin/m5-judge',
           'bin/host/renderer.html','bin/host/ograf-host.js','bin/designed/runtime.mjs',
           'bin/designed/runtime.sources.json','bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
           'bin/tests/cef_designed_protocol','bin/tests/designed_recovery',
-          'bin/tests/m5_capture_pair','bin/tests/m5_ndi_transport','scripts/m5/ndi_front.py',
+          'bin/tests/m5_capture_pair','bin/tests/m5_ndi_transport','bin/tests/m5_coload_transport',
+          'scripts/m5/ndi_front.py','scripts/m5/ndi_matrix.py','scripts/m5/native_matrix.py',
+          'scripts/m5/capture_series.py','scripts/m5/coload_receiver.py','scripts/m5/buffer_vectors.py',
+          'scripts/m5/receiver_coverage.py','scripts/m5/api-viewer.mjs',
+          'scripts/m5/receiver_adapter.py','scripts/m5/reference_setup.py','scripts/m5/capture_storage.py',
+          'scripts/m5/identity_native.py','scripts/m5/api_author.py','scripts/m5/evidence.py',
           'bin/recovery/noplayout-engine',
           'scripts/m5/kit.py','scripts/m5/co-load.py','scripts/m5/run.py',
           'scripts/m5/observer.py','scripts/m5/coload_runner.py',
@@ -42,7 +48,7 @@ REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin
           'scripts/m5/export-check.mjs','scripts/lib/show-kit.py','web/shared/designed.ts',
           'fixtures/designed/acceptance/inputs/image-a.png','fixtures/designed/acceptance/inputs/image-b.png',
           'tests/third-party/ograf-server/smoke.mjs','tests/third-party/ograf-server/Dockerfile',
-          'fixtures/designed/acceptance/scenarios.json','VERSION','inventory.json']+LAUNCHERS
+          'fixtures/designed/acceptance/scenarios.json','VERSION','inventory.json']+COLOAD_FIXTURE_FILES+LAUNCHERS
 
 def inside(base,path):
     base=base.resolve();resolved=path.resolve()
@@ -117,6 +123,11 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         stage=root/'target/kit'/('m5-'+head)
     inventory=inspect(stage,require_ready=False);source=source_readiness(root);runtime=runtime_checker(root)
     def row(status,owner,reason):return dict(status=status,owner=owner,reason=reason)
+    producer_sources=('ndi_matrix.py','native_matrix.py','capture_series.py','coload_receiver.py')
+    producers_present=all((root/'scripts/m5'/name).is_file() for name in producer_sources)
+    producer_status='PENDING' if producers_present else 'STOP'
+    producer_reason=('r23 producer source is implemented; exact-head built/packaged hashes, unit and lossless controls must be verified before software PASS; '
+                     'live M2 qualification is separate; source inventory is not proof') if producers_present else RECEIVER_STOP
     readiness={
         'sourceBuildProducts':row('FAIL' if source['missingBuildProducts'] else 'PASS','K',
                                   'missing: '+', '.join(source['missingBuildProducts']) if source['missingBuildProducts'] else 'release binaries, CEF bundle and exact R test executables exist'),
@@ -130,11 +141,11 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         'recoveryOnM2':row('PENDING','Caleb','real R targets are built, not run or qualified on the M2 by inventory'),
         'cadenceDiagnosticOnM2':cadence_diagnostic_row(),
         'coLoadObserver':row('PASS' if all((root/'scripts/m5'/name).is_file() for name in ('observer.py','coload_runner.py')) else 'PENDING','K','observer/launcher source inventory only; sampled replacement scope ADR0169, not live qualification'),
-        'coLoadReceiver':row('STOP','R/K',RECEIVER_STOP),
+        'coLoadReceiver':row(producer_status,'K',producer_reason),
         'coLoadOnM2':row('PENDING','Caleb','blocked on coLoadReceiver, then measured M2 noComms/RSS/oracle qualification; no observer path prompt'),
         'thirdPartyF7':row('PENDING','K','real UI-authored F7 package and pinned ograf-server smoke required'),
         'apiExports':row('PENDING','K','exact-head real Edit API exports and native references required'),
-        'receiverPreparation':row('STOP','R/K',RECEIVER_STOP),
+        'receiverPreparation':row(producer_status,'K',producer_reason),
         'identityRegistry':row('PENDING','K','fresh actual authoring receipts and R-schema-validated registry required'),
         'nativeAuthoringAndBehaviours':row('PENDING','Caleb','scripted native F1-F7, linked-F4 and seven behaviour cases; no Studio picker probe'),
         'reviewAndStaging':row('STOP','franky','K adapter not yet qualified; R publication hold lifted; staging/archive explicitly out of scope; no KIT READY or merge claim'),
@@ -147,7 +158,7 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
     statuses=[r['status'] for r in readiness.values() if r.get('gate',True)]
     verdict='FAIL' if 'FAIL' in statuses else 'STOP' if 'STOP' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
     return dict(inventory,verdict=verdict,readiness=readiness,doubleClickOrder=DOUBLE_CLICK_ORDER,
-                ndiFrontOrder=['runtime probe with exact found/searched path','actual Designed four-plane positive','existing receiver gate oraclePassed','long natural lossless series','cadence and physical diagnostics'],
+                ndiFrontOrder=['runtime probe with exact found/searched path','actual Designed four-plane positive','existing receiver gate oraclePassed','all-eight natural NDI matrix with lossless prerequisites','cadence and physical diagnostics'],
                 stage=str(stage),sourceReadiness=source,runtime=runtime)
 
 def write_inventory(stage):
@@ -158,10 +169,20 @@ def write_inventory(stage):
         if name!='inventory.json':inventory[name]=hashlib.sha256(path.read_bytes()).hexdigest()
     (stage/'inventory.json').write_text(json.dumps(inventory,sort_keys=True,indent=2)+'\n')
 
+def copy_coload_fixture(root,destination):
+    """Approved ordinary A/B/ramp workload, copied as bytes; never a Designed substitute."""
+    for name in COLOAD_FIXTURE_FILES:
+        source=inside(root,root/name);target=inside(destination,destination/name)
+        if not source.is_file():raise ValueError('missing co-load fixture asset: '+name)
+        if target.exists():raise ValueError('co-load fixture destination already exists: '+name)
+    for name in COLOAD_FIXTURE_FILES:
+        target=destination/name;target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(root/name,target)
+
 def package(stage,candidate=False):
     # Called only after xtask rebuilt the actual binaries, runtime and CEF bundle.
     if stage.exists():raise ValueError('kit stage must be new')
-    sources=BUILD_PRODUCTS+[
+    sources=BUILD_PRODUCTS+COLOAD_FIXTURE_FILES+[
         'web/dist/host/renderer.html','web/dist/host/ograf-host.js','web/dist/designed/runtime.mjs',
         'web/dist/designed/runtime.sources.json','fixtures/designed/acceptance/scenarios.json',
         'scripts/lib/show-kit.py','web/shared/designed.ts','schemas/m5-identity-registry-v1.schema.json','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt']
@@ -178,6 +199,7 @@ def package(stage,candidate=False):
     for directory in ('host','designed'):shutil.copytree(ROOT/'web/dist'/directory,stage/'bin'/directory)
     for directory in ('scripts/m5','tests/third-party/ograf-server','fixtures/designed/acceptance','fixtures/basketball-ograf-package'):
         shutil.copytree(ROOT/directory,stage/directory,ignore=shutil.ignore_patterns('__pycache__','*.pyc','test_*'))
+    copy_coload_fixture(ROOT,stage)
     for name in ('scripts/lib/show-kit.py','web/shared/designed.ts','schemas/m5-identity-registry-v1.schema.json','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt'):
         destination=stage/name;destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,destination)
     for name in LAUNCHERS:
@@ -191,7 +213,7 @@ def package(stage,candidate=False):
     if studio is not None and studio.get('head')!=head:raise ValueError('cadence evidence belongs to another head')
     (stage/'cadence-diagnostic.json').write_text(json.dumps(dict(head=head,gate=False,causeAttributed=False,studio=studio,physicalM2=cadence_diagnostic_row()),indent=2)+'\n')
     # R supplies these actual executable tests; never infer a pass from their absence.
-    for name in ('cef_designed_protocol','designed_recovery','m5_capture_pair','m5_ndi_transport'):
+    for name in ('cef_designed_protocol','designed_recovery','m5_capture_pair','m5_ndi_transport','m5_coload_transport'):
         destination=stage/'bin/tests'/name;destination.parent.mkdir(exist_ok=True)
         shutil.copy2(ROOT/'target/m5-tests'/name,destination)
     recovery=stage/'bin/recovery/noplayout-engine';recovery.parent.mkdir()

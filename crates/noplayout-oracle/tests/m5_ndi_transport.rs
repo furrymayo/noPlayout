@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+#[path = "m5_ndi_transport/buffer.rs"]
+mod buffer;
 #[path = "m5_capture_pair/receipt_io.rs"]
 mod receipt_io;
 
@@ -121,7 +123,33 @@ fn receive(plan: &Value, runtime: &GraftonRuntime) -> Result<Value, String> {
     let started = Instant::now();
     let mut active = false;
     let mut count = 0u64;
+    let mut windows = buffer::Buffer::default();
     while !stop.exists() {
+        if let Some(path) = plan["programSelection"].as_str() {
+            let path = Path::new(path);
+            if path.is_file() {
+                if fs::metadata(path).map_err(|e| e.to_string())?.len() > 64 * 1024 {
+                    return Err("oversized program selection receipt".into());
+                }
+                let selected: Vec<Value> =
+                    serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+                        .map_err(|e| e.to_string())?;
+                let expected: Vec<m5::Patch> = selected
+                    .iter()
+                    .map(|s| serde_json::from_value(s["decoded"].clone()))
+                    .collect::<Result<_, _>>()
+                    .map_err(|e| e.to_string())?;
+                if Some(expected.len()) == plan["targets"].as_array().map(Vec::len)
+                    && windows.complete(&expected)
+                {
+                    atomic(
+                        &root.join("candidates-ready.json"),
+                        &json!({"verdict":"CAPTURED_NOT_JUDGED","selected":expected}),
+                    )?;
+                    break;
+                }
+            }
+        }
         if started.elapsed() > Duration::from_secs(90) {
             return Err("NDI acquisition exceeded the existing 90-second transport bound".into());
         }
@@ -133,6 +161,19 @@ fn receive(plan: &Value, runtime: &GraftonRuntime) -> Result<Value, String> {
                 let timecode = frame.timecode_100ns;
                 let metadata = frame.metadata.clone();
                 let pixels = packed_bgra(frame)?;
+                if plan.get("targets").is_some() {
+                    let keep = index == 0 && buffer::eligible(&pixels, plan)?;
+                    windows.push(
+                        index,
+                        timecode,
+                        pixels,
+                        json!(metadata),
+                        keep,
+                        (&root, &mut stream),
+                    )?;
+                    count = windows.count;
+                    continue;
+                }
                 if index == 0 {
                     active |= eligible(&pixels, plan)
                 }
@@ -150,7 +191,15 @@ fn receive(plan: &Value, runtime: &GraftonRuntime) -> Result<Value, String> {
             }
         }
     }
-    Ok(json!({"verdict":"CAPTURED_NOT_JUDGED","frames":count,"source":source}))
+    let counters: Vec<Value> = receivers.iter().enumerate().map(|(index, receiver)| {
+        match receiver.inner().connection_stats() {
+            Ok(stats) => json!({"plane":if index==0{"FILL"}else{"KEY"},"videoFramesReceived":stats.video_frames_received(),"videoFramesDropped":stats.video_frames_dropped(),"diagnosticOnly":true}),
+            Err(_) => json!({"plane":if index==0{"FILL"}else{"KEY"},"status":"UNAVAILABLE","videoFramesDropped":null,"diagnosticOnly":true}),
+        }
+    }).collect();
+    Ok(
+        json!({"verdict":"CAPTURED_NOT_JUDGED","frames":count,"source":source,"sdkCounters":counters}),
+    )
 }
 fn reference(plan: &Value, runtime: &GraftonRuntime) -> Result<Value, String> {
     let root = root(plan)?;
@@ -301,6 +350,9 @@ fn m5_ndi_transport_entry() {
         atomic(&output.join("result.json"), &result).expect("normalization receipt");
         println!("M5_NDI_JSON {result}");
         return;
+    }
+    if matches!(plan["mode"].as_str(), Some("receive" | "reference")) {
+        name(&plan).expect("owned source before runtime/network activity");
     }
     let availability = probe().expect("probe NDI runtime");
     println!("M5_NDI_RUNTIME {availability}");

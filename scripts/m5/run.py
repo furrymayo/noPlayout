@@ -244,19 +244,14 @@ def main():
             collect_recovery(ROOT,profile,report['head'],call,report['recoveryReceipts'])
         elif mode=='ndi':
             from ndi_front import run_front
-            from receiver_adapter import preflight
+            from ndi_matrix import run as ndi_matrix
             prepared=ROOT/'work/prepared'
             front=run_front(ROOT,result_dir/'ndi-front',prepared,prepared/'document-seed',ROOT/'bin/recovery/noplayout-engine',ROOT/'bin/tests/m5_capture_pair',ROOT/'bin/tests/m5_ndi_transport',bundle=ROOT)
             report['ndiFrontRows']=front
             if any(row['status']!='PASS' for row in front.values()):raise ValueError('NDI front lane failed; long series was not started. Exact runtime paths and original results retained.')
-            long=result_dir/'natural';long.mkdir()
-            report['losslessNatural']=preflight(prepared,prepared/'document-seed',ROOT/'bin/recovery/noplayout-engine',long,['F4','F1','F2','F3','F5','F6','F7','F4-linked'])
-            report['scope']='front-lane F1 four-plane plus all-eight natural LOSSLESS only; not all-fixture NDI/co-load qualification'
-            # Preserve the original all-fixture four-plane gate. The front F1
-            # positive and the long lossless run cannot stand in for this matrix.
-            for fixture in range(1,8):
-                capture=ROOT/'work/captures'/('F'+str(fixture))
-                call([str(ROOT/'bin/m5-judge'),str(capture)])
+            matrix=result_dir/'ndi-matrix';matrix.mkdir()
+            report['ndiFixtureMatrix']=ndi_matrix(prepared,prepared/'document-seed',ROOT/'bin/recovery/noplayout-engine',ROOT/'bin/tests/m5_capture_pair',ROOT/'bin/tests/m5_ndi_transport',ROOT/'bin/m5-judge',matrix,bundle=ROOT)
+            report['scope']='front F1 then all-eight phase/target four-plane matrix, each with its actual lossless prerequisite; no co-load qualification inferred'
         elif mode=='author':
             outcomes=author_scenarios(ROOT,profile,result_dir,env)
             report['checks']=outcomes

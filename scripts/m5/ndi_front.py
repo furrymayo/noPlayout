@@ -11,6 +11,8 @@ from capture_storage import atomic_json,check_disk,SERIES_MIN_FREE,STEP_MIN_FREE
 ENTRY='m5_ndi_transport_entry'
 
 def transport(executable,out,mode,**fields):
+    if mode in ('receive','reference') and (not isinstance(fields.get('source'),str) or not fields['source'].startswith('NOPLAYOUT M5 ')):
+        raise ValueError('refusing unowned NDI source before network activity')
     out.mkdir(parents=True,exist_ok=False)
     plan=dict(mode=mode,out=str(out),**fields);atomic_json(out/'plan.json',plan)
     env=dict(os.environ,NOPLAYOUT_M5_NDI_PLAN=str(out/'plan.json'))
@@ -114,14 +116,17 @@ def positive(root,out,authored,seed,hook,pair_executable,ndi_executable,bundle=N
         with engine(hook,profile_path(fixture),registry,case,seed,ndi_source=source,bundle=bundle) as (_,ctl):
             imported=ctl('import',archive);atomic_json(case/'program-import-receipt.json',imported)
             quiet()
-            with owned_transport(ndi_executable,out/'program-receiver','receive',source=source,fixture=entry['fixture'],revision=cert['revision'],segment=plan['segment'],targetTimeUs=duration):
+            with owned_transport(ndi_executable,out/'program-receiver','receive',source=source,programSelection=str(case/'selection.json'),**plan) as receiver:
                 def load():
                     result=ctl('load','10',imported['manifestUrl']);atomic_json(case/'load-receipt.json',result)
                     if result['result']['statusCode']!=200:raise ValueError('NDI front source load refused')
                 played,samples=natural_samples(case,ctl,pair_executable,plan,before_play=load,entry_request=natural_request(0))
+                from ndi_matrix import wait_candidates
+                wait_candidates(receiver,out/'program-receiver',samples)
     finally:
         if (case/'dump').is_dir():
-            quiet();atomic_json(case/'storage-receipt.json',compact_dump(case/'dump'))
+            quiet();storage=compact_dump(case/'dump');atomic_json(case/'storage-receipt.json',storage)
+            if storage.get('verdict')!='PASS' or storage.get('verified') is not True or storage.get('rawRemoved') is not True:raise ValueError('front closed dump compaction not verified')
     if len(samples)!=1:raise ValueError('front lane did not retain exactly one declared program pair')
     selected=samples[0];sample=case/selected['directory'];observed=selected['decoded']
     atomic_json(sample/'sender-receipt.json',json.loads((case/'entry-receipt.json').read_text()))

@@ -220,6 +220,8 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
             "m5_capture_pair",
             "--test",
             "m5_ndi_transport",
+            "--test",
+            "m5_coload_transport",
             "--no-run",
             "--message-format=json-render-diagnostics",
         ])
@@ -240,7 +242,7 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
         };
         if value["reason"] != "compiler-artifact"
             || value["profile"]["test"] != true
-            || !["m5_capture_pair", "m5_ndi_transport"].contains(&name)
+            || !["m5_capture_pair", "m5_ndi_transport", "m5_coload_transport"].contains(&name)
         {
             continue;
         }
@@ -250,7 +252,7 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
         fs::copy(path, destination.join(name))?;
         transports.insert(name.to_owned());
     }
-    if transports.len() != 2 {
+    if transports.len() != 3 {
         bail!("M5 capture transport executables were not emitted");
     }
     let stage = super::root().join("target/kit").join(format!("m5-{head}"));

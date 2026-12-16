@@ -32,9 +32,8 @@ def active_profile(root,probe):
     return found[0]
 
 def run_coload(root,result_dir,run_id,call,prompt=input,probe=None):
-    # TODO(M5-K): the independent receiver producer must populate receiver/<phase>.json
-    # in this new run, bound to run/phase/source/rate/freshness (ADR0169). No fixture
-    # sender or synthetic report is launched here; an absent producer is not a PASS.
+    # The packaged observer starts ONE independent receiver before measured
+    # samples, retains it across all phases, and closes only that owned child.
     root=Path(root).resolve();result_dir=contained(root,result_dir)
     require(re.fullmatch(r'[A-Za-z0-9_-]{1,96}',run_id) is not None,'invalid co-load run id')
     (result_dir/'receiver').mkdir(exist_ok=False)
@@ -42,7 +41,7 @@ def run_coload(root,result_dir,run_id,call,prompt=input,probe=None):
     profile=active_profile(root,probe);process=nocomms_pid(probe.snapshot(),prompt)
     config=result_dir/'observer.json'
     with config.open('x') as out:json.dump(dict(kit=str(root),profile=str(profile),output=str(result_dir),runId=run_id,
-                                            stepLog=str(result_dir/'coload/runner-steps.jsonl')),out)
+                                            stepLog=str(result_dir/'coload/runner-steps.jsonl'),receiverProducer=True),out)
     call([sys.executable,str(root/'scripts/m5/co-load.py'),'--output',str(result_dir/'coload'),
           '--nocomms-pid',str(process),'--run-id',run_id,'--observer',sys.executable,str(root/'scripts/m5/observer.py'),
-          '--config',str(config),'--stream'])
+          '--config',str(config),'--stream','--producer-ready'])

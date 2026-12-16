@@ -23,11 +23,10 @@ class ReceiverStopTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result:Any=kit.dry_run(kit.ROOT,Path(tmp)/'no-candidate',lambda _:dict(verdict='PASS'))
         for name in ('receiverPreparation','coLoadReceiver'):
-            self.assertEqual(result['readiness'][name]['status'],'STOP')
-            self.assertIn('editor',result['readiness'][name]['reason'])
-            self.assertIn('R r11',result['readiness'][name]['reason'])
-            self.assertIn('report-fb3b76a.txt',result['readiness'][name]['reason'])
-            self.assertIn('publication STOP',result['readiness'][name]['reason'])
+            self.assertEqual(result['readiness'][name]['status'],'PENDING')
+            self.assertIn('exact-head built/packaged hashes',result['readiness'][name]['reason'])
+            self.assertIn('source inventory is not proof',result['readiness'][name]['reason'])
+            self.assertNotIn('publication STOP pending',result['readiness'][name]['reason'])
             self.assertIn('implemented',result['readiness'][name]['reason'])
             self.assertNotIn('unavailable',result['readiness'][name]['reason'])
         self.assertEqual(result['readiness']['ndiF1F7']['status'],'PENDING')

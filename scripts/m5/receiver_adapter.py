@@ -285,7 +285,10 @@ def editor_capture(client,out,manifest,segment,time_us,data=None):
         viewer=start_viewer(client,opened['leaseId'],out)
         client.request('editorLoad','POST',path+'/load',dict(identity,kind='load',document=document))
         loaded=wait_loaded(client,path,identity)
-        if data:client.request('editorData','POST',path+'/data',dict(identity,kind='setData',data=data))
+        if data:
+            request=dict(identity,draftHash=loaded['draftHash'],kind='setData',data=data)
+            response=client.request('editorData','POST',path+'/data',request)
+            write(out/'editor-data-receipt.json',dict(request=request,response=response))
         receipt=client.request('captureAtDecodedTime','POST',path+'/capture',dict(identity,draftHash=loaded['draftHash'],requestId='capture',kind='capture',format='png',clean=True,segmentId=segment,timeMs=time_us/1000))
         png=client.request('captureArtifact','GET',receipt['downloadUrl'])
         action=capture_action(receipt,png)

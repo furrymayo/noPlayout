@@ -363,18 +363,33 @@ class Sampler:
                     oraclePassed=oracle,playoutPids=[playout_root],editorPid=editor_pid)
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--config',type=Path,required=True);parser.add_argument('--stream',action='store_true')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--config',type=Path,required=True);parser.add_argument('--stream',action='store_true');parser.add_argument('--producer-ready',action='store_true')
     args=parser.parse_args()
     config=decode(read_bytes(args.config,8192,'observer config'),'observer config')
     sampler=Sampler(config['kit'],config['profile'],config['output'],config['runId'],step_log=config.get('stepLog'))
     require(args.stream,'observer requires persistent stream mode')
-    for line in sys.stdin:
-        require(len(line)<=256,'oversized observer request')
-        request=decode(line,'observer request');require(isinstance(request,dict) and set(request) in ({'phase'},{'phase','step'}),'invalid observer request')
-        print(json.dumps(sampler.sample(request['phase'],step=request.get('step'))),flush=True)
-    return 0
+    producer=None
+    try:
+        if config.get('receiverProducer') is True:
+            from coload_receiver import Producer
+            producer=Producer(sampler)
+        if args.producer_ready:
+            require(producer is not None,'receiver producer required before readiness')
+            print('M5_RECEIVER_READY',flush=True)
+        for line in sys.stdin:
+            require(len(line)<=256,'oversized observer request')
+            request=decode(line,'observer request');require(isinstance(request,dict) and set(request) in ({'phase'},{'phase','step'}),'invalid observer request')
+            if producer is not None:producer.snapshot(request['phase'],step=request.get('step'))
+            print(json.dumps(sampler.sample(request['phase'],step=request.get('step'))),flush=True)
+        return 0
+    finally:
+        if producer is not None:producer.close()
 
 if __name__=='__main__':
+    import signal
+    def interrupted(*_):raise ObservationError('observer stopped; closing owned receiver')
+    signal.signal(signal.SIGTERM,interrupted)
+    signal.signal(signal.SIGINT,interrupted)
     try:sys.exit(main())
     except ObservationError as error:print('observer: '+str(error),file=sys.stderr);sys.exit(1)
     except (OSError,ValueError,KeyError,TypeError,UnicodeError):

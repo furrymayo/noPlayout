@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import selectors
+import signal
 import subprocess
 import sys
 import threading
@@ -130,12 +131,27 @@ class ObserverStream:
     def __init__(self,argv,output):
         self.error_path=output/'observer-errors.log'
         self.errors=self.error_path.open('xb')
-        try:self.child=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.errors)
+        try:self.child=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.errors,start_new_session=True)
         except BaseException:self.errors.close();raise
         assert self.child.stdin is not None and self.child.stdout is not None
         self.stdin=self.child.stdin;self.stdout=self.child.stdout
         self.buffer=b'';self.selector=selectors.DefaultSelector()
         self.selector.register(self.stdout,selectors.EVENT_READ)
+        if '--producer-ready' in argv:
+            try:
+                # Startup is BEFORE phase timing or the first 2.5 s sample budget.
+                # This does not turn readiness into an observation/oracle verdict.
+                deadline=time.monotonic()+2100
+                while b'\n' not in self.buffer:
+                    remaining=deadline-time.monotonic()
+                    if remaining<=0 or not self.selector.select(remaining):raise ValueError('receiver startup timeout')
+                    data=os.read(self.stdout.fileno(),1025)
+                    if not data:raise ValueError('receiver failed before measured samples')
+                    self.buffer+=data
+                    if len(self.buffer)>1024:raise ValueError('invalid receiver startup response')
+                line,self.buffer=self.buffer.split(b'\n',1)
+                if line!=b'M5_RECEIVER_READY' or self.buffer:raise ValueError('receiver startup response mismatch')
+            except BaseException:self.close();raise
     def sample(self,phase,step=None):
         request=dict(phase=phase)
         if step is not None:request['step']=step
@@ -158,13 +174,26 @@ class ObserverStream:
         return validate_observation(line.decode('utf8'))
     def close(self):
         self.selector.close()
+        forced=False
         try:
             self.stdin.close();self.child.wait(timeout=2)
         except (OSError,subprocess.TimeoutExpired):
-            self.child.terminate()
+            try:os.killpg(self.child.pid,signal.SIGTERM)
+            except ProcessLookupError:pass
             try:self.child.wait(timeout=2)
-            except subprocess.TimeoutExpired:self.child.kill();self.child.wait()
-        finally:self.stdout.close();self.errors.close()
+            except subprocess.TimeoutExpired:
+                try:os.killpg(self.child.pid,signal.SIGKILL)
+                except ProcessLookupError:pass
+                self.child.wait()
+        finally:
+            self.stdout.close();self.errors.close()
+            # The observer may have exited while unwinding its own cleanup. Its
+            # newly owned group, including the inherited native child, must not
+            # survive. Never signal any discovered/observed app or noComms group.
+            try:os.killpg(self.child.pid,signal.SIGKILL)
+            except ProcessLookupError:pass
+            else:forced=True
+        return 1 if forced else self.child.returncode
 
 def phase_steps(seconds,steps,context,prompt=input):
     """Keep sampling through logged entry and the bounded five-second teardown."""
@@ -258,7 +287,10 @@ def main():
         except (ValueError,subprocess.SubprocessError,OSError,EOFError) as error:
             result=dict(verdict='FAIL',reasons=[str(error)],citation=CITATION,
                         disposition='Edit not allowed on an on-air machine')
-        finally:stream.close()
+        finally:
+            if stream.close()!=0:
+                result=dict(verdict='FAIL',reasons=result.get('reasons',[])+['Owned observer/receiver session did not close cleanly.'],citation=CITATION,
+                            disposition='Edit not allowed on an on-air machine')
     result.update(statistics(samples))
     result['evidence']='measured-host-only; M2 hardware identity must be reviewed'
     (args.output/'result.json').write_text(json.dumps(result,indent=2)+'\n')
