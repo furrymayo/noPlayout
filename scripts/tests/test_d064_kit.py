@@ -917,17 +917,22 @@ class PfTests(unittest.TestCase):
         pin = dict(sha256="a" * 64, checkedAt=123, fetchedAt=123, state="saved", blanked=False)
         api = Mock()
         api.call.return_value = {"queued": ["https://example.com/logo"]}
-        for problem in (None, "success", "sha", "category", "pending"):
+        for problem in (None, "success", "sha", "category", "pending", "checkedTime", "fetchedTime"):
             clock, row = OfflineConfirmationTests.Clock(), {}
             final = dict(pin, state="unreachableUsingCopy", category="unreachable")
             if problem == "success":
                 final["state"] = "saved"
+                final["checkedAt"] = 124
             elif problem == "sha":
                 final["sha256"] = "b" * 64
             elif problem == "category":
                 final["category"] = "invalidImage"
             elif problem == "pending":
                 final["state"] = "fetching"
+            elif problem == "checkedTime":
+                final["checkedAt"] = 124
+            elif problem == "fetchedTime":
+                final["fetchedAt"] = 124
             with self.subTest(problem=problem), patch.object(kit, "get_media", return_value=final):
                 if problem is None:
                     got = kit.confirm_pf_refresh(api, "https://example.com/logo", pin, row,
@@ -940,6 +945,20 @@ class PfTests(unittest.TestCase):
                         kit.confirm_pf_refresh(api, "https://example.com/logo", pin, row,
                             clock=lambda: clock.now, sleep=clock.sleep)
                     self.assertFalse(row["failedWithSameSha"])
+
+    def test_saved_state_with_unchanged_timestamps_can_be_an_inflight_refresh(self):
+        from unittest.mock import patch
+        pin = dict(sha256="a" * 64, checkedAt=123, fetchedAt=123, state="saved", blanked=False)
+        failed = dict(pin, state="unreachableUsingCopy", category="unreachable")
+        api = Mock()
+        api.call.return_value = {"queued": ["https://example.com/logo"]}
+        clock, record = OfflineConfirmationTests.Clock(), {}
+        with patch.object(kit, "get_media", side_effect=[pin, pin, failed]):
+            got = kit.confirm_pf_refresh(api, "https://example.com/logo", pin, record,
+                clock=lambda: clock.now, sleep=clock.sleep)
+        self.assertEqual(got, failed)
+        self.assertTrue(record["failedWithSameSha"])
+        self.assertGreater(clock.now, 0)
 
     def test_three_pf_tries_keep_polls_and_unload_on_failure(self):
         self.assertTrue(callable(getattr(kit, "confirm_pf_offline", None)), "missing pf retry flow")

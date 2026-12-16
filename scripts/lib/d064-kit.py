@@ -897,16 +897,20 @@ def confirm_pf_refresh(api, url, pin, record, clock=time.monotonic, sleep=time.s
         if media:
             if media.get("sha256") != pin["sha256"] or media.get("blanked") is not False:
                 break
+            if (media.get("checkedAt") != pin.get("checkedAt") or
+                    media.get("fetchedAt") != pin.get("fetchedAt")):
+                break  # a successful check/fetch, even if the content SHA is equal
             if media.get("state") == "unreachableUsingCopy":
                 reason = media.get("category")
                 if reason in ("unreachable", "timeout"):
                     record.update(failedWithSameSha=True, reasonCode=reason)
                     return media
                 break
-            if media.get("state") not in ("fetching",):
-                # The route enqueues the new fetch before returning; `saved` is
-                # therefore success, not a pending pre-refresh snapshot.
+            if media.get("state") not in ("saved", "fetching"):
                 break
+            # media_state() prioritizes an existing saved copy over in-flight
+            # work. Unchanged `saved` is pending, not proof of refresh success;
+            # wait for its failure category or changed success timestamps.
         sleep(.1)
     raise Failure("the block didn't stop the engine's own fetch with the saved SHA held; setup failure, not a product failure")
 
@@ -1335,7 +1339,8 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured, pf=None):
                                "diagnostics": diag, "checks": measured["take"],
                                "logoRect": list(LOGO_RECT)}
         result["ndi"] = {"beforeTake": ndi_before, "afterTake": ndi_info(status)}
-        print("TAKE measured; keeping the network offline for renderer recovery.", flush=True)
+        print("TAKE measured; keeping only the logo host blocked for renderer recovery." if pf else
+              "TAKE measured; keeping the network offline for renderer recovery.", flush=True)
         for fault in ("K3", "K1"):
             recover_copy(api, pictures, observation, pin, offline_start, post_take, raw, out,
                          result, measured, fault)
