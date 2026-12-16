@@ -1,0 +1,717 @@
+#!/usr/bin/env python3
+"""D-064 pinned web image acceptance row. Python 3.9 standard library only."""
+
+
+import argparse
+import collections
+import datetime
+import os
+import signal
+import tempfile
+import threading
+import time
+import importlib.util
+import ipaddress
+import json
+import re
+import socket
+import subprocess
+import urllib.parse
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/lib"))
+
+
+def load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/lib" / filename)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+show_kit = load("d064_show_kit", "show-kit.py")
+driver = load("d064_show_driver", "show-driver.py")
+probe = driver.probe
+Failure = show_kit.KitFailure
+scanner = show_kit.load("d064_scan", ROOT / "scripts/evidence-scan.py")
+
+
+def validate_url(url, resolve=None):
+    """A conservative kit preflight, not a replacement for the engine fetch guard."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host, port = parsed.hostname, parsed.port or 443
+        if (parsed.scheme != "https" or not host or parsed.username is not None
+                or parsed.password is not None or any(ord(c) < 33 for c in url)):
+            raise ValueError()
+        key = host.lower().rstrip(".")
+        if key == "localhost" or key.endswith((".localhost", ".local")):
+            raise ValueError()
+        addresses = (resolve or socket.getaddrinfo)(host, port)
+        if not addresses:
+            raise ValueError()
+        for entry in addresses:
+            ip = ipaddress.ip_address(entry[4][0])
+            if not ip.is_global or ip.is_multicast or ip.is_reserved:
+                raise ValueError()
+            # Do not accept embedded/transition address formats in this kit row.
+            if ip.version == 6 and (ip.ipv4_mapped or ip.sixtofour or ip.teredo):
+                raise ValueError()
+        return host, port
+    except (ValueError, OSError):
+        raise Failure("D064_URL needs public HTTPS; private/LAN hosts need the in-app Allow flow, outside this row") from None
+
+
+def media_snapshot(entry):
+    """Allowlist only: the API's original URL and any unrelated fields never enter evidence."""
+    copy = entry.get("copy") or {}
+    match = re.fullmatch(r"/media/([0-9a-f]{64})\.(png|jpg|gif|webp|avif|svg)", copy.get("src", ""))
+    return {"state": entry.get("state"), "blanked": entry.get("blanked"),
+            "sha256": match[1] if match else None, "bytes": copy.get("bytes"),
+            "fetchedAt": copy.get("fetchedAt"), "checkedAt": entry.get("checkedAt"),
+            "mediaType": copy.get("mediaType")}
+
+
+def copy_checks(original, snapshots):
+    same = bool(snapshots) and bool(original.get("sha256")) and all(
+        s and s.get("sha256") == original["sha256"] for s in snapshots)
+    saved = bool(snapshots) and all(s and s.get("state") in ("saved", "unreachableUsingCopy")
+                                       and s.get("blanked") is False and s.get("sha256") for s in snapshots)
+    timestamps_known = all(isinstance(original.get(k), int) and not isinstance(original.get(k), bool)
+                           and original[k] > 0 for k in ("checkedAt", "fetchedAt"))
+    unchanged = same and saved and timestamps_known and all(
+        s.get("state") == original.get("state") == "saved" and
+        s.get("checkedAt") == original.get("checkedAt") and
+        s.get("fetchedAt") == original.get("fetchedAt") for s in snapshots)
+    return {"sameSha": bool(same), "savedCopy": bool(saved), "noFetch": bool(unchanged)}
+
+
+def redacted_bytes(data, deny):
+    # Strip every URL (including sanitized engine log URLs), not only query strings.
+    data = re.sub(rb'https?://[^\s<>\x22\x27]+', b'<web-address>', data, flags=re.I)
+    data = re.sub(rb'\[[0-9a-fA-F:]+\](?::[0-9]+)?', b'<address>', data)
+    data = re.sub(rb'(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9.])', b'<address>', data)
+    return scanner.redact(data, deny)[0]
+
+
+class LogRedactor:
+    """Adapter for show-kit: remove addresses before any log reaches results."""
+    @staticmethod
+    def redact(data, deny):
+        return redacted_bytes(data, deny), {}
+
+    findings = staticmethod(scanner.findings)
+
+
+def write_result(path, value, deny):
+    # Redact string leaves BEFORE JSON encoding; quoted URL characters must not
+    # corrupt JSON or leave query tails in the serialized evidence.
+    def clean(item):
+        if isinstance(item, str):
+            data = re.sub(rb'https?://\S+', b'<web-address>', item.encode(), flags=re.I)
+            return redacted_bytes(data, deny).decode("utf-8", errors="replace")
+        if isinstance(item, dict):
+            return {clean(k): clean(v) for k, v in item.items()}
+        if isinstance(item, (list, tuple)):
+            return [clean(v) for v in item]
+        return item
+    data = (json.dumps(clean(value), indent=2) + "\n").encode()
+    if scanner.findings(data, deny):
+        raise Failure("D-064 evidence could not be redacted")
+    temp = path.with_suffix(".tmp")
+    temp.write_bytes(data)
+    temp.replace(path)
+
+
+def crop_pixels(image, rect):
+    x0, y0, x1, y1 = rect
+    if not (0 <= x0 < x1 <= len(image[0]) and 0 <= y0 < y1 <= len(image)):
+        raise ValueError("invalid crop")
+    return probe.pixels(image, rect)
+
+
+def crop_compare(before, after, rect):
+    a, b = crop_pixels(before, rect), crop_pixels(after, rect)
+    fraction = sum(probe.close(x, y, 20) for x, y in zip(a, b)) / len(a)
+    return {"matchFraction": fraction, "ok": fraction >= .95}
+
+
+def logo_painted(image, baseline, rect):
+    values = crop_pixels(image, rect)
+    # The logo interior must differ from empty air AND the light sponsor panel.
+    # A blank panel is not an image. The default red shield easily clears this bar;
+    # low-contrast override images may conservatively fail (not a generic logo oracle).
+    ink = sum(not probe.close(p, (244, 245, 247), 35) for p in values) / len(values)
+    return probe.changed_fraction(image, baseline, rect) > .40 and ink > .10
+
+
+def verdicts(measured, dry_run):
+    result = {}
+    for key in ("setup", "pin", "cue", "offlineConfirmed", "replug", "cleanup", "evidenceScan", "execution"):
+        result[key] = "PASS" if measured.get(key) is True else "FAIL"
+    for section, keys in (("take", ("painted", "sameSha", "savedCopy", "noFetch")),
+                          ("recovery", ("healthyNewPid", "cropMatch", "sameSha", "noFetch"))):
+        values = measured.get(section, {})
+        result[section] = "PASS" if all(values.get(k) is True for k in keys) else "FAIL"
+    if dry_run:
+        result["offlineConfirmed"] = "SKIPPED"
+    failures = [k for k, v in result.items() if v == "FAIL"]
+    result["overall"] = "FAIL" if failures else "DRY_RUN_NOT_ACCEPTANCE" if dry_run else "PASS"
+    return result
+
+
+def confirm_offline(dry_run, prompt, reachable):
+    """Only an observed DNS/connect failure confirms offline; unknown fails closed."""
+    if dry_run:
+        return "skipped (dry run)"
+    for _ in range(2):
+        prompt("Unplug the network cable and turn Wi-Fi off now. Leave noComms running. Press Return when done.")
+        if reachable() is False:
+            return True
+    return False
+
+
+# Pinned main fixture, verified in origin/main before this kit was authored.
+DEFAULT_URL = ("https://raw.githubusercontent.com/furrymayo/noPlayout/"
+               "6a95ee647c38f94259c57f608194ef6239afb043/"
+               "fixtures/basketball-ograf-package/bball-sponsor-bug/assets/home-logo.svg")
+SOURCE_NAME = "NOPLAYOUT D064 Web Image"
+# Sponsor .box uses border-box sizing (220 px including padding): measured shield
+# interior at the 480x270 monitor raster. Excludes accent x400 and the empty panel.
+LOGO_RECT = (408, 20, 418, 30)
+SAMPLE_SECONDS = .1
+MONITOR_INTERVAL_MS = 4 * 1001 / 60000 * 1000  # proto MonitorConfig: every fourth output slot
+# docs/spikes/results/m4-show-20261208/evidence.md, Known issue (D-057).
+D057_REFERENCE = {"firstCueToK2gMsApprox": 500, "rendererStallMsApprox": 350,
+                  "lastPaintAgeAtKillMs": 353, "unansweredProbeMs": 252,
+                  "pacerLateMaxMs": 0, "slotsSkipped": 0}
+
+
+def reachable(host, port):
+    # DNS may ignore socket timeouts: bound the WHOLE lookup/connect in a child.
+    # A timed-out probe is unknown, never evidence that the network is offline.
+    try:
+        result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
+                                 "--reachability-probe", host, str(port)],
+                                capture_output=True, timeout=3)
+        return {0: True, 10: False, 11: False}.get(result.returncode)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def reachability_probe(host, port):
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return 10
+    if not addresses:
+        return 2
+    end = time.monotonic() + 2.5
+    for family, kind, protocol, _, address in addresses:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return 11  # At least one real TCP attempt failed within the bounded probe.
+        try:
+            with socket.socket(family, kind, protocol) as sock:
+                sock.settimeout(remaining)
+                sock.connect(address)
+            return 0
+        except OSError:
+            pass
+    return 11
+
+
+def settings(port):
+    result = show_kit.settings(port)
+    result["channels"] = result["channels"][:1]
+    result["channels"][0]["ndi"]["sourceName"] = SOURCE_NAME
+    return result
+
+
+def channel(health):
+    rows = health.get("channels", [])
+    if len(rows) != 1 or rows[0].get("id") != "1":
+        raise Failure("D-064 requires its own single-channel engine")
+    return rows[0]
+
+
+def get_media(api, url):
+    rows = api.call("GET", "/api/v1/rundown/media")["media"]
+    for row in rows:
+        if row.get("url") == url:
+            return media_snapshot(row)
+    return None
+
+
+def discover(data, app):
+    # Same lock/token/engine identity checks as show-kit; only channel count differs.
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        if app.poll() is not None:
+            raise Failure("owned app exited before the engine was ready")
+        try:
+            match = re.fullmatch(r"pid ([1-9][0-9]*) port ([1-9][0-9]*)\s*",
+                                 (data / "engine.holder").read_text())
+            token = (data / "engine.token").read_text().strip()
+            if match and (data / "engine.lock").exists() and re.fullmatch(r"[A-Za-z0-9._-]{8,256}", token):
+                api = driver.Api(int(match[2]), token)
+                health = api.call("GET", "/api/v1/health")
+                ch = channel(health)
+                if health["engine"]["pid"] == int(match[1]) and ch.get("recovery", {}).get("pages"):
+                    return api, int(match[1])
+        except (OSError, ValueError, driver.Failure, Failure):
+            pass
+        time.sleep(.1)
+    raise Failure("owned single-channel engine was not ready within 60 s")
+
+
+def setup_item(api, raw, url):
+    # Import only the existing sponsor fixture; never load/play it before the first CUE.
+    from show_fixtures import package_hash
+    directory = ROOT / "fixtures/basketball-ograf-package/bball-sponsor-bug"
+    archive = raw / "graphic.zip"
+    driver.package_zip(directory, archive)
+    api.call("POST", "/api/v1/library/import", upload=archive)
+    entries = []
+    for entry in api.call("GET", "/api/v1/library")["graphics"]:
+        manifest = api.call("GET", "/api/v1/library/" + entry["id"])["manifest"]
+        if manifest["id"] == "bball-sponsor-bug":
+            entries.append(entry)
+    if len(entries) != 1 or entries[0]["current"] != package_hash(directory):
+        raise Failure("sponsor fixture import/hash verification failed")
+    api.call("POST", "/api/v1/shows", {"name": "D064 Web Image"})
+    item = {"name": "Pinned logo", "graphic": {"id": entries[0]["id"], "versionHash": entries[0]["current"]},
+            "data": {"logo": url, "sponsorName": "", "label": "", "panel": "light"},
+            "target": {"channelId": "1", "layer": 2}, "liveUpdate": True,
+            "mappings": [], "pinnedActions": []}
+    api.call("POST", "/api/v1/rundown/edits", {"op": "add", "items": [item],
+             "position": {"groupId": None, "after": None}, "rule": "highestPlusOne"})
+    items = api.call("GET", "/api/v1/rundown")["items"]
+    if len(items) != 1:
+        raise Failure("expected one fresh logo item")
+    return items[0]["takeId"]
+
+
+class Observation:
+    """Health/media telemetry runs through the unplug prompt, TAKE, and recovery."""
+    def __init__(self, api, url):
+        self.api, self.url = api, url
+        self.rows, self.errors = [], []
+        self.lock = threading.Lock()
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def run(self):
+        while not self.done.is_set():
+            try:
+                health = self.api.call("GET", "/api/v1/health")
+                media = get_media(self.api, self.url)
+                ch = channel(health)
+                row = {"mono": time.monotonic(), "utcMs": int(time.time() * 1000),
+                       "media": media, "renderer": ch.get("renderer", {}),
+                       "recovery": ch.get("recovery", {}), "supervisor": ch.get("supervisor", {}),
+                       "events": health.get("events", [])}
+                with self.lock:
+                    self.rows.append(row)
+            except Exception:
+                with self.lock:
+                    self.errors.append(time.monotonic())
+            self.done.wait(SAMPLE_SECONDS)
+
+    def start(self):
+        self.thread.start()
+
+    def stop(self):
+        self.done.set()
+        self.thread.join(timeout=8)
+        if self.thread.is_alive():
+            raise Failure("telemetry sampler did not stop")
+
+    def since(self, start, end=None):
+        with self.lock:
+            return [r for r in self.rows if r["mono"] >= start and (end is None or r["mono"] <= end)]
+
+    def checks(self, original, start):
+        rows = self.since(start)
+        result = copy_checks(original, [r["media"] for r in rows])
+        with self.lock:
+            gaps = sum(t >= start for t in self.errors)
+        result.update(samples=len(rows), telemetryErrors=gaps)
+        result["noFetch"] = result["noFetch"] and gaps == 0
+        return result
+
+
+class Pictures:
+    """Fresh credit-based program JPEGs over loopback. Bounded memory, no frame dump."""
+    def __init__(self, api):
+        self.api = api
+        self.frames = collections.deque(maxlen=128)
+        self.lock = threading.Lock()
+        self.done = threading.Event()
+        self.ready = threading.Event()
+        self.error = False
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def run(self):
+        ws = None
+        try:
+            ws = probe.WebSocket(self.api.port, "/ws/monitor/1/program", self.api.token)
+            skip = True
+            while not self.done.is_set():
+                kind, data = ws.receive(time.monotonic() + 5)
+                if kind != 2:
+                    continue
+                if not data.startswith(b"\xff\xd8"):
+                    raise Failure("monitor did not return a JPEG")
+                if skip:
+                    skip = False  # initial relay cache predates this observation
+                else:
+                    with self.lock:
+                        self.frames.append((time.monotonic(), data))
+                    self.ready.set()
+                ws.send("next")
+        except Exception:
+            if not self.done.is_set():
+                self.error = True
+        finally:
+            if ws:
+                ws.close()
+
+    def start(self):
+        self.thread.start()
+        if not self.ready.wait(8):
+            raise Failure("loopback monitor did not deliver a fresh baseline")
+
+    def stop(self):
+        self.done.set()
+        self.thread.join(timeout=6)
+        if self.thread.is_alive():
+            raise Failure("monitor sampler did not stop")
+
+    def latest(self):
+        with self.lock:
+            if not self.frames:
+                raise Failure("no monitor picture")
+            return self.frames[-1]
+
+    def after(self, start):
+        with self.lock:
+            return [f for f in self.frames if f[0] >= start]
+
+
+def decode_picture(frame, raw):
+    path = raw / "sample.jpg"
+    path.write_bytes(frame[1])
+    return probe.decode(path)
+
+
+def wait_picture(pictures, start, baseline, raw, deadline):
+    seen, received = start, []
+    while time.monotonic() < deadline:
+        if pictures.error:
+            raise Failure("loopback monitor sampler failed")
+        for frame in pictures.after(seen):
+            if frame[0] <= seen:
+                continue
+            seen = frame[0]
+            received.append(frame[0])
+            image = decode_picture(frame, raw)
+            if logo_painted(image, baseline, LOGO_RECT):
+                return frame, image, received
+        time.sleep(.02)
+    raise Failure("logo region was not painted before the monitor deadline")
+
+
+def ndi_info(status):
+    watch = driver.read_ndi_watch(status)
+    gaps = driver.ndi_watch_gaps(watch, [SOURCE_NAME])
+    frames = None
+    if watch:
+        source = next((s for s in watch.get("sources", []) if s.get("name") == SOURCE_NAME), {})
+        frames = source.get("frames")
+    return {"receiving": bool(watch) and not gaps, "frames": frames,
+            "gaps": list(gaps.values()), "informational": True}
+
+
+def diagnostic_events(rows, cue_mono, cue_utc):
+    events, records = {}, {}
+    for row in rows:
+        for event in row["events"]:
+            if event.get("atUtcMs", 0) >= cue_utc:
+                key = (event.get("atUtcMs"), event.get("text"))
+                events[key] = dict(event, sinceCueMs=event["atUtcMs"] - cue_utc)
+        for record in row["supervisor"].get("records", []):
+            detected = record.get("detectedUtcMs")
+            if not isinstance(detected, (int, float)) or detected < cue_utc:
+                continue
+            key = json.dumps(record, sort_keys=True)
+            records.setdefault(key, dict(record, detectedSinceCueMs=detected - cue_utc,
+                                         observedSinceCueMs=round((row["mono"] - cue_mono) * 1000, 3)))
+    all_events = list(events.values())
+    all_records = list(records.values())
+    special = [x for x in all_events + all_records if re.search(r"K2g|PaintStall|K3", json.dumps(x), re.I)]
+    return {"events": all_events, "records": all_records, "k2gPaintStallK3": special}
+
+
+def log_diagnostics(data):
+    # Byte-offset window from immediately before CUE to TAKE+5s. Output's plain
+    # stderr has no wall timestamp: preserve window boundaries, never invent times.
+    text = re.sub(r"\x1b\[[0-9;]*m", "", data.decode("utf-8", errors="replace"))
+    lines = text.splitlines()
+    return {"window": "kept log bytes between CUE request and TAKE+5s (plain stderr has no timestamps)",
+            "latePaintLines": [s for s in lines if re.search(r"late paint", s, re.I)],
+            "k2gPaintStallK3Lines": [s for s in lines if re.search(r"K2g|PaintStall|K3", s, re.I)]}
+
+
+def run_row(api, app, raw, out, url, host, dry_run, result, measured):
+    take_id = setup_item(api, raw, url)
+    result["setup"].update(takeId=take_id, channel="1", sourceName=SOURCE_NAME,
+                           preview="D-056 default; no preview subscriber")
+    measured["setup"] = True
+    result["pin"] = {"statusChanges": []}
+    pin_started = time.monotonic()
+    previous = None
+    while time.monotonic() - pin_started <= 60:
+        pin = get_media(api, url)
+        state = pin.get("state") if pin else None
+        if state != previous:
+            result["pin"]["statusChanges"].append({"state": state, "sinceSetMs": round((time.monotonic() - pin_started) * 1000, 3)})
+            previous = state
+        if pin and pin["state"] == "saved" and pin["sha256"] and pin["bytes"] > 0:
+            break
+        time.sleep(SAMPLE_SECONDS)
+    else:
+        raise Failure("no verified saved copy within 60 s")
+    result["pin"].update(copy=pin, observedSavedAfterSetMs=round((time.monotonic() - pin_started) * 1000, 3))
+    measured["pin"] = True
+    print("Pinned logo saved; opening the first CUE.", flush=True)
+    if not dry_run:
+        driver.check_ndi(api, require=True, bin_dir=ROOT / "bin", wait=20)
+    elif api.call("GET", "/api/v1/health")["ndi"]["runtime"]["state"] == "ok":
+        driver.start_ndi_watch([SOURCE_NAME], raw / "ndi-watch.json", ROOT / "bin")
+    status = driver.NDI_WATCH[1] if driver.NDI_WATCH else raw / "ndi-watch.json"
+    pictures, observation = Pictures(api), Observation(api, url)
+    try:
+        pictures.start()
+        baseline_frame = pictures.latest()
+        baseline = decode_picture(baseline_frame, raw)
+        (out / "baseline.jpg").write_bytes(baseline_frame[1])
+        observation.start()
+        log_start = (raw / "app.log").stat().st_size
+        cue_mono, cue_utc = time.monotonic(), int(time.time() * 1000)
+        driver.execute_api(api, ("cue", take_id))
+        measured["cue"] = True
+        result["cue"] = {"atUtcMs": cue_utc, "firstGraphicLoad": True,
+                         "requestMs": round((time.monotonic() - cue_mono) * 1000, 3)}
+        offline_start = time.monotonic()  # conservative: cover the whole unplug prompt too
+        measured["offlineConfirmed"] = confirm_offline(dry_run, input, lambda: reachable(host, urllib.parse.urlsplit(url).port or 443))
+        result["offlineConfirmed"] = measured["offlineConfirmed"]
+        if not dry_run and measured["offlineConfirmed"] is not True:
+            raise Failure("network still reachable or offline check unknown; setup failure, not a product failure")
+        result["offlineWindow"] = "conservative: unplug prompt start through post-recovery capture"
+        # Observe at least one media sample at the beginning of the offline window.
+        time.sleep(.2)
+        ndi_before = ndi_info(status)
+        take = time.monotonic()
+        driver.execute_api(api, ("take", take_id))
+        reply_ms = (time.monotonic() - take) * 1000
+        frame, image, sampling = wait_picture(pictures, take, baseline, raw, take + 15)
+        (out / "first-painted.jpg").write_bytes(frame[1])
+        # A settled post-TAKE reference, not the first partly-faded logo.
+        time.sleep(1.2)
+        settled = pictures.latest()
+        post_take = decode_picture(settled, raw)
+        if not logo_painted(post_take, baseline, LOGO_RECT):
+            raise Failure("post-TAKE logo region did not remain painted")
+        (out / "post-take.jpg").write_bytes(settled[1])
+        while time.monotonic() < take + 5:
+            time.sleep(.05)
+        take_end = time.monotonic()
+        take_checks = observation.checks(pin, offline_start)
+        measured["take"] = dict(take_checks, painted=True)
+        all_frames = pictures.after(take)
+        intervals = [(b[0] - a[0]) * 1000 for a, b in zip(all_frames, all_frames[1:])]
+        elapsed_ms = (frame[0] - take) * 1000
+        diag = diagnostic_events(observation.since(cue_mono, take_end), cue_mono, cue_utc)
+        diag["keptLog"] = log_diagnostics((raw / "app.log").read_bytes()[log_start:])
+        result["firstLoad"] = {"takeRequestToFirstPaintedMonitorMs": round(elapsed_ms, 3),
+                               "takeRequestReplyMs": round(reply_ms, 3),
+                               "cueToTakeMs": round((take - cue_mono) * 1000, 3),
+                               "monitorTargetIntervalMs": MONITOR_INTERVAL_MS,
+                               "monitorObservedIntervalsMs": [round(x, 3) for x in intervals],
+                               "monitorTiming": "JPEG receipt time over loopback, not exposure time; includes relay/transport",
+                               "healthMediaTargetIntervalMs": SAMPLE_SECONDS * 1000,
+                               "d057Reference": D057_REFERENCE,
+                               "comparison": "TAKE to painted monitor %.1f ms; D-057 K2g about 500 ms after first CUE, stall about 350 ms. Different endpoints; informational, not a speedup claim." % elapsed_ms,
+                               "diagnostics": diag, "checks": measured["take"],
+                               "logoRect": list(LOGO_RECT)}
+        result["ndi"] = {"beforeTake": ndi_before, "afterTake": ndi_info(status)}
+        print("TAKE measured; keeping the network offline for renderer recovery.", flush=True)
+        before = channel(api.call("GET", "/api/v1/health"))
+        old_pid = before["renderer"]["pid"]
+        old_restarts = before["recovery"]["restarts"]
+        killed_at = time.monotonic()
+        api.call("POST", "/api/v1/internal/ctl", {"op": "kill-renderer", "channel": "1"})
+        end = killed_at + 45
+        healthy = None
+        while time.monotonic() < end:
+            health = api.call("GET", "/api/v1/health")
+            ch = channel(health)
+            recovery = ch["recovery"]
+            if (ch["renderer"].get("pid") not in (None, old_pid) and ch["renderer"]["state"] == "ok"
+                    and not recovery["restoring"] and not recovery["cantDraw"]
+                    and recovery["restarts"] > old_restarts and recovery.get("lastRecovered")
+                    and any(p["page"] == "program-active" and p["sinceLastMs"] < 500 for p in recovery["pages"])):
+                healthy = ch
+                break
+            time.sleep(SAMPLE_SECONDS)
+        if healthy is None:
+            raise Failure("owned renderer did not recover to a healthy new pid within 45 s")
+        healthy_ms = (time.monotonic() - killed_at) * 1000
+        time.sleep(.7)
+        recovered_frame = pictures.latest()
+        if recovered_frame[0] <= killed_at:
+            raise Failure("no fresh post-recovery monitor picture")
+        recovered = decode_picture(recovered_frame, raw)
+        match = crop_compare(post_take, recovered, LOGO_RECT)
+        (out / "recovered.jpg").write_bytes(recovered_frame[1])
+        recovery_checks = observation.checks(pin, offline_start)
+        measured["recovery"] = dict(recovery_checks, healthyNewPid=True, cropMatch=match["ok"])
+        result["recovery"] = {"row": "K3 holds copy", "injection": "kill-renderer (K1 process exit, not a K3 hang)",
+                              "healthyNewPidMs": round(healthy_ms, 3), "oldPid": old_pid,
+                              "newPid": healthy["renderer"]["pid"], "crop": match,
+                              "lastFailover": healthy["recovery"].get("lastFailover"),
+                              "lastRecovered": healthy["recovery"].get("lastRecovered"),
+                              "checks": measured["recovery"]}
+        result["ndi"]["afterRecovery"] = ndi_info(status)
+        result["ndi"]["keptFramesInOfflineWindow"] = all(
+            result["ndi"][label]["receiving"] for label in ("beforeTake", "afterTake", "afterRecovery"))
+        result["ndi"]["limitation"] = "three receiver checkpoints, not a zero-gap continuity oracle"
+        result["offlineMediaSamples"] = [{"sinceOfflineMs": round((r["mono"] - offline_start) * 1000, 3),
+                                           "media": r["media"]} for r in observation.since(offline_start)]
+    finally:
+        pictures.stop()
+        if observation.thread.ident is not None:
+            observation.stop()
+        if measured.get("offlineConfirmed") is not None:
+            if not dry_run:
+                input("Plug the network back in (and Wi-Fi on). Press Return.")
+            measured["replug"] = True
+            result["replug"] = "auto-answered (dry run)" if dry_run else "operator acknowledged"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="real app/engine/pin/TAKE/recovery; no unplug, never overall PASS")
+    parser.add_argument("--check-paths", type=Path)
+    args = parser.parse_args()
+    if args.check_paths:
+        check_paths(args.check_paths)
+        return 0
+    check_paths(ROOT)
+    url = os.environ.get("D064_URL", DEFAULT_URL)
+    host, _ = validate_url(url)
+    common = load("d064_s1_common", "s1_common.py")
+    common.refuse_foreign_processes()
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    out = ROOT / "results" / ("host-" + stamp + "-d064-webimage")
+    out.mkdir(parents=True, exist_ok=False)
+    # Keep the profile near the short extracted kit root, not the long inherited TMPDIR:
+    # macOS IPC socket names have a 103-byte limit. Not copied into results.
+    raw = Path(tempfile.mkdtemp(prefix=".d64-", dir=ROOT))
+    raw.chmod(0o700)
+    data = raw / "data"
+    data.mkdir(mode=0o700)
+    deny = [socket.gethostname().encode(), str(Path.home()).encode(), str(raw).encode(), url.encode()]
+    if urllib.parse.urlsplit(url).query:
+        deny.append(urllib.parse.urlsplit(url).query.encode())
+    measured = {}
+    result = {"schemaVersion": 1, "dryRun": args.dry_run, "urlHost": host,
+              "setup": {"kit": (ROOT / "VERSION").read_text().strip(), "coLoad": common.co_load()},
+              "offlineConfirmed": None, "limitations": ["NDI/physical unplug/mini timing unproven in dry run",
+                  "CUE is first graphic load; TAKE is first play, not an uncued load",
+                  "K3 row uses requested active renderer kill (K1), not a page-hang injection"]}
+    app, api, engine_pid = None, None, None
+    print("D-064 results: " + str(out), flush=True)
+    try:
+        with socket.socket() as sock:
+            sock.bind(("localhost", 0))
+            port = sock.getsockname()[1]
+        (data / "settings.json").write_text(json.dumps(settings(port)))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NOPLAYOUT_")}
+        env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(ROOT / "bin/noplayout-engine"),
+                   NOPLAYOUT_BIN=str(ROOT / "bin"), NOPLAYOUT_HOST_DIR=str(ROOT / "bin/host"),
+                   TMPDIR=str(raw))
+        # Ensure the kept owned log includes informational recovery/fetch events.
+        env.pop("RUST_LOG", None)
+        with (raw / "app.log").open("w") as log:
+            app = show_kit.launch_app([str(ROOT / "bin/noPlayout.app/Contents/MacOS/noplayout-app")], env, log)
+            api, engine_pid = discover(data, app)
+            deny.append(api.token.encode())
+            driver.RESULTS = raw
+            run_row(api, app, raw, out, url, host, args.dry_run, result, measured)
+            measured["execution"] = True
+    except (Exception, KeyboardInterrupt) as error:
+        measured["execution"] = False
+        result["failure"] = str(error) if isinstance(error, Failure) else "row interrupted or could not complete (" + type(error).__name__ + ")"
+    finally:
+        driver.stop_ndi_watch()
+        try:
+            if app:
+                show_kit.stop(app, api, engine_pid)
+            measured["cleanup"] = True
+        except Exception:
+            measured["cleanup"] = False
+        show_kit.add_private_key(raw, deny)
+        try:
+            # Reuse show-kit redaction/log retention before stricter URL removal.
+            if show_kit.keep_logs_default():
+                show_kit.copy_logs(raw, out, LogRedactor, deny)
+            result["setup"]["coLoadAtEnd"] = common.co_load()
+            result["checks"] = measured
+            result["verdict"] = verdicts(measured, args.dry_run)
+            write_result(out / "d064.json", result, deny)
+            measured["evidenceScan"] = not any(scanner.findings(scanner.read(f)[0], deny)
+                                                 for f in scanner.walk([str(out)]))
+            result["verdict"] = verdicts(measured, args.dry_run)
+            write_result(out / "d064.json", result, deny)
+        finally:
+            show_kit.cleanup_profile(raw)
+    verdict = result["verdict"]["overall"]
+    print(verdict + ": D-064 web image row. Keep the results folder; review pictures before sharing.", flush=True)
+    return 0 if verdict in ("PASS", "DRY_RUN_NOT_ACCEPTANCE") else 1
+
+
+def check_paths(root):
+    for name in ("RUN-D064-WEBIMAGE.command", "D064.md", "VERSION", "scripts/lib/d064-kit.py",
+                 "scripts/lib/show-kit.py", "scripts/lib/show-driver.py", "scripts/lib/s1_common.py",
+                 "scripts/lib/show_fixtures.py", "scripts/lib/show_keys.py", "scripts/lib/show_calibration.py",
+                 "scripts/lib/monitor-probe.py", "scripts/evidence-scan.py",
+                 "fixtures/test-shows/basketball.show.json", "fixtures/test-shows/basketball-regions.json",
+                 "fixtures/basketball-ograf-package/bball-sponsor-bug", "bin/noplayout-engine",
+                 "bin/noplayout-output", "bin/noplayout-oracle", "bin/host/ograf-host.js",
+                 "bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer",
+                 "bin/noPlayout.app/Contents/MacOS/noplayout-app"):
+        path = root / name
+        if not path.exists() or not path.resolve().is_relative_to(root.resolve()):
+            raise Failure("D-064 kit path missing or escaping kit: " + name)
+    print("D-064 kit dependencies present", flush=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--reachability-probe":
+        sys.exit(reachability_probe(sys.argv[2], int(sys.argv[3])))
+    handlers = {sig: signal.signal(sig, show_kit.interrupt_signal) for sig in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        sys.exit(main())
+    except (Exception, KeyboardInterrupt) as error:
+        print("FAIL: " + (str(error) if isinstance(error, Failure) else "D-064 kit could not complete"), flush=True)
+        sys.exit(1)
+    finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+        print("DONE", flush=True)

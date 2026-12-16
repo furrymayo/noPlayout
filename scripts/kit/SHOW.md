@@ -1,5 +1,8 @@
 # M4 Basketball show checks
 
+For the pinned web-image / offline TAKE row, run `RUN-D064-WEBIMAGE.command`;
+see `D064.md` for the unplug/replug prompts and the results folder.
+
 On the reference 8 GB M2 mini, keep noComms running. The kit checks both NDI
 sources (`NOPLAYOUT Show Main`, `NOPLAYOUT Show Video Board`) with its own
 receivers on this Mac, held for the whole run: a source counts as sending when
