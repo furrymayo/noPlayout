@@ -263,6 +263,7 @@ fn log_line(operation: &str, event: &str, code: Option<&str>, home: Option<&Path
 pub(crate) fn log_result(operation: &str, result: &Result<ExportOutcome, ExportError>) {
     match result {
         Ok(ExportOutcome::Cancelled) => log(operation, "cancelled", None),
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         Ok(ExportOutcome::Dismissed) => log(operation, "dismissed", None),
         Ok(ExportOutcome::Written) => log(operation, "finished", None),
         Err(error) => {

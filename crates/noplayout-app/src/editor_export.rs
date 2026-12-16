@@ -47,6 +47,7 @@ impl ExportError {
 #[serde(rename_all = "camelCase")]
 pub(super) enum ExportOutcome {
     Cancelled,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Dismissed,
     Written,
 }
