@@ -222,6 +222,56 @@ See `scripts/m5/CADENCE.md` for the explicit observation/rate/gap definitions.
 Rollback: preserve all evidence and withhold qualification/push, not alter the
 protected timing path or silently count natural-04 toward natural-05.
 
+## R19 amendment: same-paint KEY binding, not output-slot timing
+
+Franky's r19 ruling (2026-12-15) closes natural-05 as retained diagnostic.
+Its two earlier selected pairs and endpoint FILL earn no qualification credit.
+Before adopting this rule, the retained same-plane raw observations were hashed:
+all 100 repeated FILL paint groups and 112 repeated KEY paint groups were
+byte-identical; original sealed hashes were verified before and after. No
+capture or pixel judgment was performed by that prerequisite control.
+
+Selection remains driven by the FIRST eligible FILL identity under r17/r18.
+Within the SAME owned capture epoch, its KEY must have exactly equal `inc`,
+`paintSeq` AND `paintedAt`. Prefer the same slot if observed; otherwise minimize
+`abs(key.k-fill.k)`, ties to the earlier KEY slot. Never choose another FILL or
+join a different paint. The existing 10-second complete-pair bound is unchanged.
+The ordered KEY-index frontier proves when an unseen closer observation cannot
+win; otherwise continue waiting within that bound, closing the observed candidate
+set at expiry. The chosen nearest observation must itself be complete; never
+substitute a farther complete KEY for an incomplete preferred one.
+
+Both original slot/timecode records stay intact. The pairing receipt contains
+the shared capture epoch, shared paint metadata, both slots and signed KEY-minus-
+FILL slot delta. The acceptance adapter validates that binding before calling
+the UNCHANGED normalizer. Its equality-only join arguments use the verified shared
+paint stamp in this explicitly paint-domain path, not invented equal output
+timecodes. No raw pixel or receipt timestamp is rewritten. Legacy diagnostic
+records without a paint receipt retain exact-slot/timecode validation. Pixel
+normalization arithmetic, the judge, tolerances and editor seek are unchanged;
+the pure normalization unit vector proves identical output bytes. M4/output
+timing and the production NDI receiver's timing rules are not changed or judged.
+
+Controls cover same-slot preference, nearest/tie-earlier selection, differing
+paintSeq/paintedAt refusal and the original no-match bound. Offline natural-05
+replay must pair original FILL4246 with KEY4245, SELECTED_NOT_JUDGED, preserving
+the old STOP and hashes. No replay is a new positive or a re-sample.
+
+Natural-06 freezes the same eight/order/targets/twenty F6 points plus all three
+acquisition amendments before capture. Reused exports require receipt hashes
+AND unchanged product/runtime source proof. Per-phase F6 cadence remains r18.
+Per-plane coverage is descriptive, not a gate: count observed slots over the
+inclusive union-plane observed slot envelope, explicitly excluding unknown
+unobserved leading/trailing slots. Never infer an SDK drop counter from that
+ratio. The local NDI wrapper exposes `inner().connection_stats()` and
+`video_frames_dropped()`; the lossless raw-observer transport does not own an NDI
+receiver, so its SDK counter is null/not applicable, not zero. Actual NDI lanes
+must read their own receiver counter where exercised. No cause or collector
+tuning is inferred; the raw-write path is unchanged for natural-06.
+
+Rollback: withhold qualification/push and preserve diagnostics; do not change
+the product clock, renderer, judge or any deadline to obtain another sample.
+
 ## Alternatives considered
 
 NDI metadata, nearest-looking frame selection, a configurable bad-pixel allowance or calling

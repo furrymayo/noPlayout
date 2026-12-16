@@ -281,3 +281,20 @@ Remaining blockers
 
 ADRs0166-0169 describe evidence classes and the fail-closed boundaries. Never label
 an incomplete/dependency-blocked run passed, and never discard an earlier failure.
+
+R19 capture pairing (ADR0167): first eligible FILL still drives selection. In the
+same owned capture epoch, KEY must match inc/paintSeq/paintedAt exactly. Prefer
+same slot, otherwise nearest slot with ties earlier, within the unchanged10s
+complete-pair bound. Keep original slots/timecodes and signed delta in the
+receipt. The adapter normalizes a verified paint-domain join without rewriting
+either output timestamp or changing normalization arithmetic/judge/tolerances.
+Legacy records keep their exact-slot/timecode check. Closed natural05 replay
+is SELECTED_NOT_JUDGED and earns no qualification. Natural06 freezes all rules
+before capture; no collector tuning or re-sampling inside the series.
+
+Each source also writes receiver-coverage.json after owned cleanup. Its observed
+slot counts use an explicitly bounded union-plane observed envelope; unknown
+leading/trailing loss is not estimated. gate=false, no cause inference. Raw
+observer captures have no NDI receiver counter (null, not zero); actual NDI
+receivers can read inner().connection_stats().video_frames_dropped(). F6 cadence
+continues independently as a diagnostic, with physical rows left to Caleb.

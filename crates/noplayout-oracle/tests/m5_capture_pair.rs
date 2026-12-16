@@ -8,6 +8,8 @@ use std::{
 
 #[path = "m5_capture_pair/natural.rs"]
 mod natural;
+#[path = "m5_capture_pair/paint_pair.rs"]
+mod paint_pair;
 
 fn positive_entry(receipt: &Value) -> Result<(), String> {
     if receipt["entryMode"] != "natural" {
@@ -78,12 +80,12 @@ fn program(root: &Path, meta: &Value) -> Result<(Vec<u8>, u32, u32), String> {
     let k = &meta["key"];
     let width = u32::try_from(number(f, "width")?).map_err(|e| e.to_string())?;
     let height = u32::try_from(number(f, "height")?).map_err(|e| e.to_string())?;
+    let paint_token = paint_pair::normalization_token(meta)?;
     if width != 1920
         || height != 1080
         || k["width"] != f["width"]
         || k["height"] != f["height"]
-        || k["tc"] != f["tc"]
-        || k["k"] != f["k"]
+        || (paint_token.is_none() && (k["tc"] != f["tc"] || k["k"] != f["k"]))
         || f["bpp"] != 4
         || k["bpp"] != 1
         || f["crop"] != json!([[0, 0, 1920, 1080]])
@@ -107,8 +109,8 @@ fn program(root: &Path, meta: &Value) -> Result<(Vec<u8>, u32, u32), String> {
         Some(pixels(&key_bgra)),
         true,
         false,
-        number(f, "tc")? as i64,
-        Some(number(k, "tc")? as i64),
+        paint_token.unwrap_or(number(f, "tc")? as i64),
+        Some(paint_token.unwrap_or(number(k, "tc")? as i64)),
     )?;
     Ok((normalized, width, height))
 }

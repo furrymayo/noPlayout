@@ -1,4 +1,6 @@
 //! Acceptance-only bounded rolling capture; never draws/re-times a pixel.
+#[path = "paint_pairing.rs"]
+mod paint_pairing_tests;
 use super::{entry, number};
 use noplayout_oracle::m5::{self, Pixels};
 use serde_json::{Value, json};
@@ -34,10 +36,10 @@ fn partial_raw_files_cannot_be_selected_as_complete_pair() {
     fs::write(root.join("key/00000001.raw"), [255]).unwrap();
     fs::write(
         root.join("key.jsonl"),
-        "{\"k\":1,\"width\":1,\"height\":1,\"bpp\":1}\n",
+        "{\"k\":1,\"inc\":1,\"paintSeq\":1,\"paintedAt\":1,\"width\":1,\"height\":1,\"bpp\":1}\n",
     )
     .unwrap();
-    let row = json!({"k":1,"width":1,"height":1,"bpp":4});
+    let row = json!({"k":1,"inc":1,"paintSeq":1,"paintedAt":1,"width":1,"height":1,"bpp":4});
     assert!(
         save_pair(&root, &root, &row, "sample").is_err(),
         "metadata publication is not proof that the full raw write finished"
@@ -49,16 +51,27 @@ fn save_pair(root: &Path, base: &Path, row: &Value, name: &str) -> Result<Value,
     let deadline = Instant::now() + Duration::from_secs(10);
     let key = loop {
         let text = fs::read_to_string(base.join("key.jsonl")).map_err(|e| e.to_string())?;
-        let mut found = None;
+        let mut keys = Vec::new();
         let complete = text.rfind('\n').map_or("", |end| &text[..end]);
         for line in complete.lines().filter(|s| !s.is_empty()) {
             let value: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
-            if value["k"] == row["k"] {
-                found = Some(value);
-                break;
+            if keys
+                .last()
+                .is_some_and(|previous: &Value| previous["k"].as_u64() >= value["k"].as_u64())
+            {
+                return Err(
+                    "non-increasing KEY index cannot prove nearest paint observation".into(),
+                );
             }
+            keys.push(value);
         }
-        if let Some(value) = found {
+        if let Some(value) = super::paint_pair::nearest(row, &keys)? {
+            let other = number(&value, "k")?;
+            let frontier = number(keys.last().ok_or("missing KEY frontier")?, "k")?;
+            // Ordered publication proves when no unseen closer slot can win.
+            // At the unchanged bound, the observed candidate set is closed.
+            let stable = other >= k
+                || u128::from(frontier) + 1 >= u128::from(k) + u128::from(k.abs_diff(other));
             let size = |meta: &Value| -> Result<u64, String> {
                 number(meta, "width")?
                     .checked_mul(number(meta, "height")?)
@@ -66,12 +79,15 @@ fn save_pair(root: &Path, base: &Path, row: &Value, name: &str) -> Result<Value,
                     .ok_or("raw plane size overflow".into())
             };
             let fill_len = fs::metadata(base.join(format!("fill/{k:08}.raw")))
-                .map_err(|e| e.to_string())?
-                .len();
-            let key_len = fs::metadata(base.join(format!("key/{k:08}.raw")))
-                .map_err(|e| e.to_string())?
-                .len();
-            if fill_len == size(row)? && key_len == size(&value)? {
+                .ok()
+                .map(|m| m.len());
+            let key_len = fs::metadata(base.join(format!("key/{other:08}.raw")))
+                .ok()
+                .map(|m| m.len());
+            if (stable || Instant::now() >= deadline)
+                && fill_len == Some(size(row)?)
+                && key_len == Some(size(&value)?)
+            {
                 break value;
             }
         }
@@ -89,12 +105,17 @@ fn save_pair(root: &Path, base: &Path, row: &Value, name: &str) -> Result<Value,
         target.join("program.fill"),
     )
     .map_err(|e| e.to_string())?;
+    let other = number(&key, "k")?;
     fs::copy(
-        base.join(format!("key/{k:08}.raw")),
+        base.join(format!("key/{other:08}.raw")),
         target.join("program.key"),
     )
     .map_err(|e| e.to_string())?;
-    let meta = json!({"fill":row,"key":key,"selection":"first qualifying frame in ordered complete FILL index"});
+    let epoch: Value =
+        serde_json::from_slice(&fs::read(base.join("epoch.json")).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    let pairing = super::paint_pair::receipt(row, &key, &epoch)?;
+    let meta = json!({"fill":row,"key":key,"pairing":pairing,"selection":"first qualifying frame in ordered complete FILL index"});
     fs::write(
         target.join("program.json"),
         serde_json::to_vec_pretty(&meta).unwrap(),
@@ -356,6 +377,79 @@ fn interior_control(root: &Path, plan: &Value) -> Result<Value, String> {
     Err("STOP: no matching retained interior candidate".into())
 }
 
+fn paint_control(root: &Path, plan: &Value) -> Result<Value, String> {
+    let target = number(plan, "controlTargetUs")?;
+    let action = action(root)?;
+    let trace = entry(root, "retained-trace.jsonl")?;
+    let mut last = None;
+    for line in std::str::from_utf8(&trace)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let row: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let k = number(&row, "k")?;
+        if last.is_some_and(|previous| k <= previous) {
+            return Err("non-increasing retained FILL trace".into());
+        }
+        last = Some(k);
+        if row.get("decoded").is_none() {
+            continue;
+        }
+        let p: m5::Patch =
+            serde_json::from_value(row["decoded"].clone()).map_err(|e| e.to_string())?;
+        if !matches(p, plan, action)?
+            || !lower_reached(
+                p.time_us,
+                target,
+                number(plan, "rateNum")?,
+                number(plan, "rateDen")?,
+            )
+        {
+            continue;
+        }
+        if !acquisition(
+            p.time_us,
+            target,
+            number(plan, "durationUs")?,
+            number(plan, "rateNum")?,
+            number(plan, "rateDen")?,
+            None,
+        ) {
+            return Err("retained first FILL outside acquisition coverage".into());
+        }
+        let base = root.join("dump");
+        let fill_text = fs::read_to_string(base.join("fill.jsonl")).map_err(|e| e.to_string())?;
+        let fills: Vec<Value> = fill_text
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        let fill = fills
+            .iter()
+            .find(|f| f["k"] == k)
+            .ok_or("original FILL index observation absent")?;
+        for field in ["tc", "inc", "paintSeq", "paintedAt"] {
+            if fill[field] != row[field] {
+                return Err("retained trace/FILL metadata differ".into());
+            }
+        }
+        let meta = save_pair(root, &base, fill, "selected")?;
+        let (raw, width, height) = super::program(&root.join("selected"), &meta)?;
+        if m5::decode_patch(Pixels {
+            bgra: &raw,
+            width,
+            height,
+        })? != p
+        {
+            return Err("retained raw identity differs".into());
+        }
+        return Ok(
+            json!({"verdict":"SELECTED_NOT_JUDGED","diagnosticOnly":true,"pixelJudged":false,"selected":[{"targetUs":target,"decoded":p,"pair":meta}]}),
+        );
+    }
+    Err("no eligible retained FILL".into())
+}
+
 #[test]
 fn entry_bound_is_inclusive_and_does_not_widen_interior_targets() {
     assert!(!eligible(250_001, 0, 65_000_000, 60_000, 1_001));
@@ -400,7 +494,12 @@ fn entry_vector(time_us: u64, num: u64, den: u64, targets: &[u64]) -> Result<Val
     m5::paint_patch(&mut fill, 1920, 1080, patch).unwrap();
     fs::write(base.join("fill/00000001.raw"), fill).unwrap();
     fs::write(base.join("key/00000001.raw"), vec![255; 1920 * 1080]).unwrap();
-    let row = json!({"k":1,"tc":77,"width":1920,"height":1080,"bpp":4,"crop":[[0,0,1920,1080]]});
+    let row = json!({"k":1,"tc":77,"inc":1,"paintSeq":1,"paintedAt":1,"width":1920,"height":1080,"bpp":4,"crop":[[0,0,1920,1080]]});
+    fs::write(
+        base.join("epoch.json"),
+        json!({"monoNs":1,"utc100ns":1,"rateNum":num,"rateDen":den}).to_string(),
+    )
+    .unwrap();
     let mut key = row.clone();
     key["bpp"] = json!(1);
     fs::write(base.join("fill.jsonl"), format!("{row}\n")).unwrap();
@@ -450,6 +549,9 @@ pub fn select(root: &Path) -> Result<Value, String> {
     }
     if plan["interiorControl"] == true {
         return interior_control(root, &plan);
+    }
+    if plan["paintControl"] == true {
+        return paint_control(root, &plan);
     }
     let rel = plan["index"].as_str().ok_or("missing dump index")?;
     if !Path::new(rel)

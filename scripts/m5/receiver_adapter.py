@@ -25,7 +25,7 @@ import uuid
 ROOT=Path(__file__).resolve().parents[2]
 # Harness-only K2g renderer-healthy no-paint bound (E-057/ADR0068), parent r17.
 ENTRY_FIRST_PAINT_MAX_US=250000
-ACQUISITION_RULE=dict(entry='first decodable matching fixture/revision/action/segment',entryMaxUs=ENTRY_FIRST_PAINT_MAX_US,interior='r18 first eligible: T-one nominal frame through T+250000us, strictly before next lower edge, within duration',interiorMaxLateUs=250000,endTarget='r17 one nominal frame within duration',frameReuse='entry/interior overlap only',comparison='actual decoded identity for every target',actionBinding='actual successful natural dispatch receipt')
+ACQUISITION_RULE=dict(entry='first decodable matching fixture/revision/action/segment',entryMaxUs=ENTRY_FIRST_PAINT_MAX_US,interior='r18 first eligible: T-one nominal frame through T+250000us, strictly before next lower edge, within duration',interiorMaxLateUs=250000,endTarget='r17 one nominal frame within duration',frameReuse='entry/interior overlap only',comparison='actual decoded identity for every target',actionBinding='actual successful natural dispatch receipt',pairing='r19 same epoch/inc/paintSeq/paintedAt; same slot else nearest KEY, ties earlier',pairBoundSeconds=10)
 
 class Control:
     def __init__(self,command,request):self.command=command;self.request=request
@@ -156,7 +156,11 @@ def engine(binary,profile,registry,out,seed,identity_enabled=True):
             # Same authenticated real /ctl route, using Client's existing 90s HTTP
             # bound instead of the CLI's 20s bound for a real 65s natural play.
             yield client,Control(ctl,lambda body:internal.request('naturalPlay','POST','/api/v1/internal/ctl',body))
-        finally:stop(child)
+        finally:
+            try:stop(child)
+            finally:
+                from receiver_coverage import record
+                record(out)
 
 def bridge(case,mode,executable=None):
     if mode not in ('pair','decode','select'):raise ValueError('unsupported capture bridge mode; four-plane qualification is a separate lane')
