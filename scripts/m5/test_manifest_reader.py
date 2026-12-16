@@ -1,5 +1,5 @@
 """Acceptance-only reader controls; local HTTP/unit data never qualifies pixels."""
-import io,json,os,tempfile,threading,unittest,urllib.error,urllib.request
+import http.client,io,json,os,tempfile,threading,unittest,urllib.error,urllib.request,warnings
 from contextlib import contextmanager
 from email.message import Message
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -119,6 +119,44 @@ class ManifestReaderTests(unittest.TestCase):
                     with self.assertRaises(ValueError):self.reader('http://127.0.0.1:'+str(server.server_port))(URL)
                     self.assertEqual(hits,[URL])
             finally:server.shutdown();server.server_close();thread.join()
+
+    def test_real_refusal_resources_closed_under_warning_error(self):
+        # Retain real objects so destructor timing cannot hide a leaked response.
+        # The finally block only cleans up AFTER the deterministic closure asserts.
+        for code in (300,304,305,403,404,500,301,302,303,307,308):
+            hits=[];responses=[];errors=[];redirect_fps=[]
+            class Refusal(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    hits.append(self.path);self.send_response(code)
+                    self.send_header('Location','/landed');self.end_headers();self.wfile.write(b'{}')
+                def log_message(self,format,*args):pass
+            original_response=http.client.HTTPConnection.getresponse
+            original_error=urllib.error.HTTPError.__init__
+            original_redirect=m._NoManifestRedirect.redirect_request
+            def response(connection):
+                value=original_response(connection);responses.append(value);return value
+            def error(value,*args,**kwargs):
+                original_error(value,*args,**kwargs);errors.append(value)
+            def redirect(handler,request,fp,*args):
+                redirect_fps.append(fp);return original_redirect(handler,request,fp,*args)
+            server=ThreadingHTTPServer(('127.0.0.1',0),Refusal)
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                with self.subTest(code=code),warnings.catch_warnings():
+                    warnings.simplefilter('error',ResourceWarning)
+                    with patch.object(http.client.HTTPConnection,'getresponse',response),patch.object(urllib.error.HTTPError,'__init__',error),patch.object(m._NoManifestRedirect,'redirect_request',redirect):
+                        message='manifest redirect refused' if code in (301,302,303,307,308) else 'manifest HTTP read refused'
+                        with self.assertRaisesRegex(ValueError,'^'+message+'$'):
+                            self.reader('http://127.0.0.1:'+str(server.server_port))(URL)
+                    self.assertEqual(hits,[URL])
+                    self.assertEqual(len(responses),1)
+                    self.assertEqual(len(errors),0 if redirect_fps else 1)
+                    self.assertEqual(len(redirect_fps),1 if code in (301,302,303,307,308) else 0)
+                    for value in errors:self.assertTrue(value.closed,'HTTPError response must be explicitly closed')
+                    for value in responses+redirect_fps:self.assertTrue(value.closed,'HTTP response fp must be explicitly closed')
+            finally:
+                for value in errors+responses+redirect_fps:value.close()
+                server.shutdown();server.server_close();thread.join()
 
     def test_real_opener_ignores_ambient_proxy(self):
         with http_source() as (origin,hits),http_source() as (proxy,proxy_hits):

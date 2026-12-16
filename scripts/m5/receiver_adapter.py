@@ -46,6 +46,8 @@ def _manifest_path(url):
 
 class _NoManifestRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
+        # Raising here bypasses urllib's normal redirect-response cleanup.
+        fp.close()
         raise ValueError('manifest redirect refused')
 
 def _manifest_reader(origin,token,imported):
@@ -64,6 +66,10 @@ def _manifest_reader(origin,token,imported):
                 if response.geturl()!=target:raise ValueError('manifest final URL differs')
                 if not 200<=response.status<300:raise ValueError('manifest HTTP status refused')
                 data=response.read(4*1024*1024+1)
+        except urllib.error.HTTPError as error:
+            # HTTPError is also a response; the failed open never enters `with`.
+            error.close()
+            raise ValueError('manifest HTTP read refused') from None
         except (urllib.error.URLError,OSError):
             raise ValueError('manifest HTTP read refused') from None
         if len(data)>4*1024*1024:raise ValueError('manifest response exceeds 4 MiB')
