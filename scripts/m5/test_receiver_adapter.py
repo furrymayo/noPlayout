@@ -42,6 +42,12 @@ class CaptureReceiptTests(unittest.TestCase):
                 m.positive_entry(receipt)
         good=dict(entryMode='natural',request=dict(op='command',command=dict(cmd='play',skipAnimation=False)),response=dict(dispatched=dict(seq=7),result=dict(seq=7,statusCode=200)))
         self.assertEqual(m.positive_entry(good), 'natural')
+    def test_entry_bound_inclusive_without_widening_interior_targets(self):
+        m=self.adapter();p=dict(fixture=4,revision=1,action=2,segment=1,timeUs=250001)
+        self.assertFalse(m.sample_eligible(p,4,1,1,0,65000000,60000,1001))
+        self.assertTrue(m.sample_eligible(dict(p,timeUs=250000),4,1,1,0,65000000,60000,1001))
+        self.assertTrue(m.sample_eligible(dict(p,timeUs=36823),4,1,1,0,65000000,60000,1001))
+        self.assertFalse(m.sample_eligible(dict(p,timeUs=10016684),4,1,1,10000000,65000000,60000,1001))
     def test_fixed_first_frame_window_keeps_rational_boundary_and_segment(self):
         m=self.adapter();patch=dict(fixture=4,revision=1,segment=1,timeUs=9983317)
         self.assertTrue(m.sample_eligible(patch,4,1,1,10000000,65000000,60000,1001))

@@ -23,6 +23,9 @@ import zipfile
 import uuid
 
 ROOT=Path(__file__).resolve().parents[2]
+# Harness-only K2g renderer-healthy no-paint bound (E-057/ADR0068), parent r17.
+ENTRY_FIRST_PAINT_MAX_US=250000
+ACQUISITION_RULE=dict(entry='first decodable matching fixture/revision/action/segment',entryMaxUs=ENTRY_FIRST_PAINT_MAX_US,interior='unchanged one nominal frame; first eligible',actionBinding='actual successful natural dispatch receipt')
 
 class Control:
     def __init__(self,command,request):self.command=command;self.request=request
@@ -52,9 +55,13 @@ def positive_entry(receipt):
         raise ValueError('natural entry receipt must contain the real successful non-cut request/dispatch/result; refusal is not a positive')
     return 'natural'
 
-def sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den):
+def sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den,action=None):
     if not 0<=target<=duration or rate_num<=0 or rate_den<=0:raise ValueError('target outside declared segment/rate')
-    return (patch['fixture'],patch['revision'],patch['segment'])==(fixture,revision,segment) and patch['timeUs']<=duration and abs(patch['timeUs']-target)*rate_num<=1000000*rate_den
+    time_us=patch['timeUs']
+    return (patch['fixture'],patch['revision'],patch['segment'])==(fixture,revision,segment) and (action is None or patch['action']==action) and 0<=time_us<=duration and (time_us<=ENTRY_FIRST_PAINT_MAX_US if target==0 else abs(time_us-target)*rate_num<=1000000*rate_den)
+
+def comparison_target_us(sample):
+    return sample['decoded']['timeUs'] if sample['targetUs']==0 else sample['targetUs']
 
 def capture_action(receipt,png):
     value=receipt.get('m5IdentityAction')
@@ -212,7 +219,7 @@ def build_bridge(out):
 def natural_samples(case,ctl,executable,plan,before_play=None,entry_request=None):
     indices=list((case/'dump').rglob('fill.jsonl'))
     if len(indices)!=1:raise ValueError('owned output index not unique')
-    plan=dict(plan,index=str(indices[0].relative_to(case)))
+    plan=dict(plan,index=str(indices[0].relative_to(case)),acquisition=ACQUISITION_RULE)
     write(case/'selector.json',plan) # frozen BEFORE opening capture or natural entry
     request=entry_request if entry_request is not None else dict(op='command',channel='1',command=dict(cmd='play',target=dict(layer=10),goto=0,skipAnimation=False))
     write(case/'sender-intent.json',dict(entryMode='natural',request=request))
@@ -229,15 +236,23 @@ def natural_samples(case,ctl,executable,plan,before_play=None,entry_request=None
         # The selector is already running/ready before load. Do not spend a new
         # blocking quiet wait after starting real-time clocks in the graphic.
         if before_play is not None:before_play()
+        def dispatch():
+            played=ctl.request(request)
+            sender=dict(entryMode='natural',request=request,response=played)
+            temporary=case/'sender-receipt.pending.json';target=case/'sender-receipt.json'
+            if target.exists():raise ValueError('natural sender receipt already exists; no overwrite or re-sample')
+            write(temporary,sender);temporary.rename(target)
+            return played
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pending=pool.submit(ctl.request,request)
+            pending=pool.submit(dispatch)
             try:
                 tail,_=process.communicate(timeout=90)
                 (case/'selection-judge.log').write_text(prefix+tail)
             finally:gate.unlink(missing_ok=True)
             played=pending.result()
         sender=dict(entryMode='natural',request=request,response=played)
-        write(case/'sender-receipt.json',sender)
+        first=json.loads((case/'first-paint.json').read_text()) if (case/'first-paint.json').exists() else None
+        write(case/'entry-receipt.json',dict(sender,firstPaintOffsetUs=first['firstPaintOffsetUs'] if first else None,firstPaint=first,acquisition=ACQUISITION_RULE))
         positive_entry(sender)
         if played['result']['statusCode']!=200:raise ValueError('real natural action refused; no inferred sender receipt')
         if process.returncode:raise ValueError('first natural sampling failed; no re-sample; original trace/frames retained')
@@ -270,7 +285,7 @@ def preflight(authored,seed,hook,out,fixtures):
         if entry!=receipt['identityRegistryEntry']:raise ValueError('registry differs from exact export receipt')
         prepared.append((fixture,receipt,archive,doc,entry,phase_plans(fixture,doc)))
     # Freeze every fixture/phase/target before building or starting any capture.
-    write(out/'series-plan.json',dict(entryMode='natural',registrySha256=hashlib.sha256(registry.read_bytes()).hexdigest(),fixtures=[dict(fixture=f,documentId=r['documentId'],revision=r['revision'],phases=p) for f,r,a,d,e,p in prepared]))
+    write(out/'series-plan.json',dict(entryMode='natural',acquisition=ACQUISITION_RULE,registrySha256=hashlib.sha256(registry.read_bytes()).hexdigest(),fixtures=[dict(fixture=f,documentId=r['documentId'],revision=r['revision'],phases=p) for f,r,a,d,e,p in prepared]))
     executable=build_bridge(out)
     for fixture,receipt,archive,doc,entry,phases in prepared:
         folder=out/fixture;folder.mkdir();rate=doc['raster']['frameRate'];manifest=receipt['manifest']
@@ -290,13 +305,15 @@ def preflight(authored,seed,hook,out,fixtures):
                 played,samples=natural_samples(case,ctl,executable,plan,before_play=load,entry_request=phase['request'])
                 for sample in samples:
                     destination=case/sample['directory'];observed=sample['decoded']
-                    write(destination/'sender-receipt.json',json.loads((case/'sender-receipt.json').read_text()))
+                    write(destination/'sender-receipt.json',json.loads((case/'entry-receipt.json').read_text()))
                     (destination/'export.zip').write_bytes(archive);write(destination/'positive-source.json',dict(fixture=fixture,receipt=receipt))
                     expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][phase['segmentId']],timeUs=observed['timeUs'])
-                    if not sample_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][phase['segmentId']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen']):raise ValueError('selected frame outside fixed rule')
+                    if not sample_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][phase['segmentId']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen'],action=played['dispatched']['seq']):raise ValueError('selected frame outside fixed rule')
                     action=editor_capture(client,destination,manifest,phase['segmentId'],observed['timeUs'])
-                    write(destination/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=sample['targetUs'],rateNum=plan['rateNum'],rateDen=plan['rateDen']))
-                    value=bridge(destination,'pair',executable);results.append(dict(fixture=fixture,segment=phase['segmentId'],targetUs=sample['targetUs'],**value));write(out/'preflight.json',results)
+                    target=comparison_target_us(sample)
+                    write(destination/'acquisition-receipt.json',dict(declaredTargetUs=sample['targetUs'],comparisonTargetUs=target,decoded=observed,firstPaintOffsetUs=sample['firstPaintOffsetUs'],acquisition=ACQUISITION_RULE))
+                    write(destination/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=target,rateNum=plan['rateNum'],rateDen=plan['rateDen']))
+                    value=bridge(destination,'pair',executable);results.append(dict(fixture=fixture,segment=phase['segmentId'],targetUs=sample['targetUs'],comparisonTargetUs=target,firstPaintOffsetUs=sample['firstPaintOffsetUs'],**value));write(out/'preflight.json',results)
                     if value['verdict']!='PASS':raise ValueError('actual natural lossless comparison failed; STOP; first sample retained, no re-sample')
     return results
 
