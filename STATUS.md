@@ -96,9 +96,11 @@ wall-clock tests (links `shared_gate_bounds…`, api `basketball…fifty_ms_gate
 shows refused-last-show) are validated clean up to 1-min load ~120 on the 16-CPU Studio and known to
 fail intermittently at ≥140 (~10× oversubscribed). An uninstrumented re-run at in-run load
 22.7–179 was 40/40 clean (t_a0b90691). The 10 s handle deadline stays as it is. The two links
-cadence tests no longer use the wall-time ±20% floor: they check every clock boundary the actor
-passed (approved option i, t_8315cffb), which a starved actor can't fail and which also catches a
-re-arm-per-press clock starvation the old floor missed.
+cadence tests no longer use the wall-time ±20% floor (approved option i, t_8315cffb). They check
+that no Update after a passed clock boundary went out without the clock (zero is terminal), which
+a merely late actor passes and which catches a re-arm-per-press clock starvation the old floor
+missed, plus a 10-key liveness floor. The 50 ms gate cadence itself is pinned in paused Tokio time
+(`shared_gate_sends_every_fifty_ms_of_actor_time`, t_b53d7229), where host load can't move it.
 `TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the

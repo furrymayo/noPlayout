@@ -431,7 +431,9 @@ async fn basketball_api_off_air_take_live_latency_and_frozen_pending() {
 
 /// Real-time test (5.2 s). The `gameClock` floor is the per-boundary check shared with the
 /// playout gate test (`assert_no_clock_boundary_skipped`), not a wall-time count (t_5bb39226,
-/// option i approved by Caleb 2026-12-14). Don't reintroduce or widen a wall-time ±20% floor.
+/// option i approved by Caleb 2026-12-14); the 50 ms cadence is pinned in controlled time by
+/// `shared_gate_sends_every_fifty_ms_of_actor_time`. Don't reintroduce or widen a wall-time
+/// ±20% floor.
 #[tokio::test(flavor = "multi_thread")]
 async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() {
     use crate::hostbus::wire::Method;
