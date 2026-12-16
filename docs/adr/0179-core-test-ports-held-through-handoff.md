@@ -64,3 +64,18 @@ Option 3: `crates/noplayout-core/src/test_ports.rs`, compiled only for `cfg(test
   and the ignored real-CEF `tests/settings_startup.rs` does the same. STATUS records both.
 - New tests that need a listener port use `crate::test_ports`, not a local `free_port()`.
 - Rollback: revert the PR; production binds are unchanged outside `cfg(test)`.
+
+## Amendment (2026-12-15, card t_9fb92c80): Windows excluded port ranges
+
+Windows reserves excluded port ranges for system networking (for example, Hyper-V/WinNAT).
+TCP and UDP have separate exclusion lists, so the UDP companion of a TCP port-0 pick can
+land in a UDP-excluded range even though the TCP bind succeeded.
+
+On Windows, WSAEACCES (10013) on a second socket is treated like `AddrInUse`: discard the
+incomplete attempt and pick a new port from port 0. Rejected attempts' sockets stay bound
+until the reservation completes, so every attempt gets a new port. The attempt bound is 1000;
+exhaustion reports the last retried error.
+
+This is not release-and-reacquire: no socket of a rejected attempt was ever registered or
+handed to a test, and nothing reserved is released. Linux/macOS still panic on any error
+other than `AddrInUse`, apart from the existing unavailable-IPv6 skip.
