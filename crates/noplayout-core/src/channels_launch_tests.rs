@@ -184,12 +184,18 @@ async fn failed_format_restart_restores_old_characteristics_for_inflight_loads()
     assert_load_format(&r, 10, original.format).await;
     fs::rename(r.root.join("output"), r.root.join("output-real")).unwrap();
     let wrapper = format!(
-        "#!/bin/sh\nif test \"$NOPLAYOUT_RATE\" = '50/1'; then\n touch '{root}/attempt-started'\n while test -f '{root}/hold-attempt'; do sleep 0.01; done\n exit 7\nfi\nexec '{root}/output-real' \"$@\"\n",
+        "#!/bin/sh\ntest \"$1\" = --warm && exit 0\nif test \"$NOPLAYOUT_RATE\" = '50/1'; then\n touch '{root}/attempt-started'\n while test -f '{root}/hold-attempt'; do sleep 0.01; done\n exit 7\nfi\nexec '{root}/output-real' \"$@\"\n",
         root = r.root.display(),
     );
     fs::write(r.root.join("hold-attempt"), "").unwrap();
     fs::write(r.root.join("output"), wrapper).unwrap();
     fs::set_permissions(r.root.join("output"), fs::Permissions::from_mode(0o700)).unwrap();
+    // This wrapper is a newly written executable: exec it once now so macOS's first-exec
+    // assessment is paid here, not inside the restart's launch deadline (see `fake_wrapper`).
+    let warm = std::process::Command::new(r.root.join("output"))
+        .arg("--warm")
+        .status();
+    assert!(warm.unwrap().success());
     let mut changed = original.clone();
     changed.format = proto::Format {
         rate_num: 50,

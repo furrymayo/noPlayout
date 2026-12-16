@@ -205,6 +205,10 @@ async fn variable_push_is_prompt_freeze_is_pending_and_update_now_sends_effectiv
     );
 }
 
+/// Wall-clock test: counts 10 Hz clock keys over 5.2 real seconds (±20%). Load limit of the
+/// debug lib suite (t_5bb39226, out of scope per Caleb 2026-12-14): validated clean up to 1-min
+/// load ~120 on the 16-CPU Studio; known to fail intermittently at ≥140 (~10× oversubscribed)
+/// with dropped, never wrong, clock keys. Don't widen the ±20% to hide that.
 #[tokio::test]
 async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
     use crate::playout::VariableViewData;

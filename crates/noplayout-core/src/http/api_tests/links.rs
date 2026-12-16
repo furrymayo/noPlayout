@@ -428,6 +428,10 @@ async fn basketball_api_off_air_take_live_latency_and_frozen_pending() {
     assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["homeScore"], 6);
 }
 
+/// Wall-clock test: counts 10 Hz `gameClock` keys over real time (±20%). Load limit of the
+/// debug lib suite (t_5bb39226, out of scope per Caleb 2026-12-14): validated clean up to 1-min
+/// load ~120 on the 16-CPU Studio; known to fail intermittently at ≥140 (~10× oversubscribed).
+/// Don't widen the ±20% to hide that.
 #[tokio::test(flavor = "multi_thread")]
 async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() {
     use crate::hostbus::wire::Method;
