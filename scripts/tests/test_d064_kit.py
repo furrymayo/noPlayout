@@ -613,7 +613,7 @@ class OfflineIntegrationTests(unittest.TestCase):
             (root / "VERSION").write_text("unit")
             with contextlib.ExitStack() as stack:
                 for obj, name, kwargs in ((kit, "ROOT", {"new": root}),
-                         (kit.sys, "argv", {"new": ["d064-kit.py"]}),
+                         (kit.sys, "argv", {"new": ["d064-kit.py", "--offline-mode", "cable"]}),
                          (kit, "check_paths", {}), (kit, "validate_url", {"return_value": ("example.com", 443)}),
                          (kit, "load", {"return_value": common}),
                          (kit.show_kit, "launch_app", {"return_value": app}),
@@ -663,6 +663,566 @@ class OfflineIntegrationTests(unittest.TestCase):
         self.assertIn("Wi-Fi (en1)", " ".join(value["operatorLines"]))
         launch.assert_not_called()
         paths.assert_not_called()
+
+
+class FakePf:
+    def __init__(self, before="Disabled"):
+        self.before, self.enabled, self.rule, self.table = before, before, "", ""
+        self.calls, self.packets = [], 0
+        self.refuse_sudo = self.no_anchor = self.bad_status = False
+
+    def __call__(self, argv, **kwargs):
+        import subprocess
+        self.calls.append((argv, kwargs))
+        text, rc = "", 0
+        args = argv[2:] if argv[:2] == ["/usr/bin/sudo", "-n"] else argv
+        if argv == ["/usr/bin/sudo", "-v"]:
+            rc = int(self.refuse_sudo)
+        elif args[:1] == ["/bin/sh"]:
+            pass
+        elif args[:1] == ["/sbin/pfctl"]:
+            args = args[1:]
+            if args == ["-s", "info"]:
+                text = "Status: " + ("Enabled" if self.bad_status else self.enabled) + "\n"
+            elif args == ["-sr"]:
+                text = '' if self.no_anchor else 'anchor "com.apple/*" all\n'
+            elif args == ["-E"]:
+                self.enabled, text = "Enabled", "pf enabled\nToken : 12345\n"
+            elif args == ["-X", "12345"]:
+                self.enabled = self.before
+            elif "-f" in args:
+                text_in = kwargs["input"]
+                self.table = text_in.split("{", 1)[1].split("}", 1)[0].replace(",", "\n")
+                self.rule = text_in.splitlines()[1] + "\n"
+            elif "-F" in args:
+                self.rule, self.table = "", ""
+            elif "-T" in args:
+                text = self.table
+            elif "-vsr" in args:
+                text = self.rule + "  [ Evaluations: 1 Packets: %d Bytes: 40 States: 0 ]\n" % self.packets
+            elif "-sr" in args:
+                text = self.rule
+        return subprocess.CompletedProcess(argv, rc, text, "")
+
+
+class PfTests(unittest.TestCase):
+    addresses = [(kit.socket.AF_INET, 1, 6, "", ("192.0.2.1", 443)),
+                 (kit.socket.AF_INET6, 1, 6, "", ("2001:db8::1", 443, 0, 0))]
+
+    def block(self, fake=None, **kwargs):
+        self.assertTrue(callable(getattr(kit, "PfBlock", None)), "missing kit-owned pf lifecycle")
+        fake = fake or FakePf()
+        result, measured = {}, {}
+        block = kit.PfBlock("test", result, measured, runner=fake, admin=lambda: True, **kwargs)
+        return block, fake, result, measured
+
+    def test_load_readback_release_is_private_scoped_and_idempotent(self):
+        import json
+        block, fake, result, measured = self.block()
+        block.authorize()
+        block.load(self.addresses)
+        self.assertEqual(result["pfBlock"]["anchor"], "com.apple/noplayout.d064")
+        self.assertEqual(result["pfBlock"]["readback"], {"rules": 1, "tableCount": 2})
+        self.assertTrue(result["pfBlock"]["tokenObtained"])
+        self.assertEqual(result["pfBlock"]["watchdog"], {"armed": True, "seconds": 600})
+        block.cleanup()
+        calls = len(fake.calls)
+        block.cleanup()
+        self.assertEqual(len(fake.calls), calls)
+        self.assertEqual(result["pfBlock"]["statusAfter"], "Disabled")
+        self.assertTrue(result["pfBlock"]["restored"])
+        self.assertEqual(result["pfBlock"]["anchorRulesAfter"], 0)
+        self.assertTrue(result["pfBlock"]["tokenReleased"])
+        self.assertTrue(measured["pfCleanup"])
+        self.assertIn((["/usr/bin/sudo", "-n", "/sbin/pfctl", "-X", "12345"]), [c[0] for c in fake.calls])
+        for argv, opts in fake.calls:
+            self.assertNotIn("start_new_session", opts)
+            for address in ("192.0.2.1", "2001:db8::1"):
+                self.assertNotIn(address, str(argv))
+                self.assertNotIn(address, json.dumps(result))
+        self.assertEqual(kit.scanner.findings(json.dumps(result).encode(), []), [])
+        self.assertEqual(sum(argv == ["/usr/bin/sudo", "-v"] for argv, _ in fake.calls), 1)
+
+    def test_enabled_pf_kills_only_cached_destination_states_and_restores_enabled(self):
+        self.assertTrue(callable(getattr(kit, "PfBlock", None)), "missing state cleanup")
+        fake = FakePf("Enabled")
+        original = fake.__call__
+        def runner(argv, **kwargs):
+            child = original(argv, **kwargs)
+            if argv[-1:] == ["-ss"]:
+                child.stdout = "all tcp 192.0.2.1:443 <- 192.0.2.2:50000 ESTABLISHED:ESTABLISHED\n"
+            return child
+        block = kit.PfBlock("states", {}, {}, runner=runner, admin=lambda: True, emit=Mock())
+        block.authorize()
+        block.load(self.addresses)
+        kills = [a for a, _ in fake.calls if "-k" in a]
+        self.assertEqual(len(kills), 2)
+        self.assertEqual(kills[0][-4:], ["-k", "0.0.0.0/0", "-k", "192.0.2.1"])
+        self.assertEqual(kills[1][-4:], ["-k", "::/0", "-k", "2001:db8::1"])
+        block.cleanup()
+        self.assertEqual(block.record["statusAfter"], "Enabled")
+        self.assertTrue(block.record["restored"])
+
+    def test_readback_and_enable_parse_errors_unload_and_release_when_token_known(self):
+        self.assertTrue(callable(getattr(kit, "PfBlock", None)), "missing fail-closed loading")
+        for problem in ("token", "table", "rule", "counter"):
+            fake = FakePf()
+            def runner(argv, **kwargs):
+                child = fake(argv, **kwargs)
+                if (problem == "token" and argv[-1:] == ["-E"] or
+                    problem == "table" and argv[-1:] == ["show"] or
+                    problem == "rule" and fake.rule and argv[-1:] == ["-sr"] or
+                    problem == "counter" and argv[-1:] == ["-vsr"]):
+                    child.stdout = "unparseable private diagnostic"
+                return child
+            block = kit.PfBlock("parse", {}, {}, runner=runner, admin=lambda: True, emit=Mock())
+            block.authorize()
+            with self.subTest(problem=problem), self.assertRaises(kit.Failure):
+                block.load(self.addresses)
+                block.packets()
+            block.cleanup()
+            self.assertTrue(any("-F" in a for a, _ in fake.calls))
+            if problem != "token":
+                self.assertTrue(any("-X" in a for a, _ in fake.calls))
+
+    def test_signal_during_enable_records_token_before_interrupt_and_undo(self):
+        import os
+        import signal
+        import time
+        self.assertTrue(callable(getattr(kit, "pf_guard", None)), "missing deferred signal handling")
+        fake, result, measured = FakePf(), {}, {}
+        def runner(argv, **kwargs):
+            child = fake(argv, **kwargs)
+            if argv[-1:] == ["-E"]:
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(.05)  # another unmasked kit thread can receive it
+            return child
+        block = kit.PfBlock("signal", result, measured, runner=runner, admin=lambda: True, emit=Mock())
+        with self.assertRaises(KeyboardInterrupt), kit.pf_guard(block):
+            block.authorize()
+            block.load(self.addresses)
+        self.assertTrue(result["pfBlock"]["tokenObtained"])
+        self.assertTrue(result["pfBlock"]["tokenReleased"])
+        self.assertTrue(result["pfBlock"]["restored"])
+
+    def test_unknown_enable_token_cannot_report_clean_hygiene_when_pf_was_enabled(self):
+        fake, result, measured = FakePf("Enabled"), {}, {}
+        def runner(argv, **kwargs):
+            child = fake(argv, **kwargs)
+            if argv[-1:] == ["-E"]:
+                child.stdout = "Token : unreadable"
+            return child
+        block = kit.PfBlock("unknown", result, measured, runner=runner, admin=lambda: True, emit=Mock())
+        block.authorize()
+        with self.assertRaises(kit.Failure):
+            block.load(self.addresses)
+        self.assertFalse(measured["pfCleanup"])
+        self.assertFalse(result["pfBlock"]["tokenReleased"])
+
+    def test_nonadmin_refusal_and_missing_system_anchor_never_load_rules(self):
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "PfBlock", None)), "missing privilege preflight")
+        for problem in ("admin", "sudo", "anchor"):
+            fake, result, measured = FakePf(), {}, {}
+            fake.refuse_sudo, fake.no_anchor = problem == "sudo", problem == "anchor"
+            block = kit.PfBlock("test", result, measured, runner=fake, admin=lambda: problem != "admin")
+            with self.subTest(problem=problem), self.assertRaises(kit.Failure):
+                block.authorize()
+                block.load(self.addresses)
+            block.cleanup()
+            self.assertFalse(any("-f" in argv for argv, _ in fake.calls))
+            if problem == "admin":
+                self.assertEqual(fake.calls, [])
+            if problem == "sudo":
+                self.assertEqual(len(fake.calls), 1)
+
+    def test_cleanup_status_mismatch_fails_hygiene_and_prints_exact_fix(self):
+        block, fake, result, measured = self.block()
+        block.authorize()
+        block.load(self.addresses)
+        fake.bad_status = True
+        emit = Mock()
+        block.emit = emit
+        block.cleanup()
+        self.assertFalse(measured["pfCleanup"])
+        self.assertFalse(result["pfBlock"]["restored"])
+        self.assertIn("sudo /sbin/pfctl -X 12345", " ".join(c.args[0] for c in emit.call_args_list))
+        self.assertEqual(kit.verdicts(dict(pfCleanup=False), True)["pfCleanup"], "FAIL")
+
+    def test_pf_preparation_unions_three_dns_passes_and_requires_a_real_connection(self):
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "prepare_pf_check", None)), "missing pf baseline")
+        online = OfflineConfirmationTests.poll("reachable", "online")
+        online["probe"]["perAddress"] = [{"errno": None}, {"errno": "ENETUNREACH"}]
+        online["interfaces"]["onlinePaths"] = ["en0"]
+        api = Mock()
+        api.call.return_value = {"ndi": {"runtime": {"state": "ok"}}}
+        for connected in (True, False):
+            doc = {}
+            online["probe"]["perAddress"][0]["errno"] = None if connected else "ECONNREFUSED"
+            with patch.object(kit, "resolve_addresses", side_effect=[([self.addresses[0]], "resolved"), (self.addresses, "resolved"), ([self.addresses[1]], "resolved")]) as dns, \
+                    patch.object(kit, "network_poll", return_value=online), patch.object(kit.time, "sleep") as sleep:
+                if connected:
+                    self.assertEqual(len(kit.prepare_pf_check("example.com", 443, doc, api)), 2)
+                    self.assertEqual(dns.call_count, 3)
+                    self.assertEqual(sleep.call_count, 2)
+                    self.assertEqual(doc["offlineCheck"]["baseline"]["ndiRuntimeState"], "ok")
+                else:
+                    with self.assertRaisesRegex(kit.Failure, "self-check failed"):
+                        kit.prepare_pf_check("example.com", 443, doc, api)
+
+    def test_probe_payload_is_on_stdin_not_in_process_arguments(self):
+        from unittest.mock import patch
+        import json
+        import subprocess
+        with patch.object(kit.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '[{"outcome":"reachable","errno":null}]', '')) as run:
+            kit.tcp_probe(self.addresses[:1])
+        self.assertNotIn("192.0.2.1", str(run.call_args.args))
+        self.assertEqual(json.loads(run.call_args.kwargs["input"]), json.loads(json.dumps(self.addresses[:1])))
+
+    def test_pf_acceptance_requires_counter_network_health_and_unchanged_ndi(self):
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "pf_poll", None)), "missing firewall acceptance poll")
+        block, fake, doc, measured = self.block()
+        block.authorize()
+        block.load(self.addresses)
+        interfaces = {"signal": "online", "onlinePaths": ["en0"], "errors": []}
+        api = Mock()
+        api.call.return_value = {"ndi": {"runtime": {"state": "ok"}}}
+        for problem in (None, "connected", "counter", "network", "ndi", "health", "child"):
+            rows = [{"family": "inet", "errno": "ECONNREFUSED", "outcome": "reachable"},
+                    {"family": "inet6", "errno": "ETIMEDOUT", "outcome": "timeout-unknown"}]
+            if problem == "connected":
+                rows[0]["errno"] = None
+            if problem == "child":
+                rows[0]["errno"] = "CHILD_TIMEOUT"
+            def tcp(_):
+                fake.packets += 0 if problem == "counter" else 2
+                return {"perAddress": rows}
+            snap = dict(interfaces, onlinePaths=[] if problem == "network" else ["en0"])
+            api.call.side_effect = RuntimeError("private") if problem == "health" else None
+            api.call.return_value = {"ndi": {"runtime": {"state": "missing" if problem == "ndi" else "ok"}}}
+            with self.subTest(problem=problem), patch.object(kit, "tcp_probe", side_effect=tcp), \
+                    patch.object(kit, "interface_snapshot", return_value=snap):
+                poll = kit.pf_poll(block, api, self.addresses, "ok")
+            self.assertEqual(poll["accepted"], problem is None)
+            self.assertEqual(poll["counterDelta"], 0 if problem == "counter" else 2)
+            if problem:
+                self.assertTrue(kit.pf_operator_lines(poll))
+        block.cleanup()
+
+    def test_refresh_must_fail_for_network_reason_and_keep_copy_sha(self):
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "confirm_pf_refresh", None)), "missing engine refetch check")
+        pin = dict(sha256="a" * 64, checkedAt=123, fetchedAt=123, state="saved", blanked=False)
+        api = Mock()
+        api.call.return_value = {"queued": ["https://example.com/logo"]}
+        for problem in (None, "success", "sha", "category", "pending"):
+            clock, row = OfflineConfirmationTests.Clock(), {}
+            final = dict(pin, state="unreachableUsingCopy", category="unreachable")
+            if problem == "success":
+                final["state"] = "saved"
+            elif problem == "sha":
+                final["sha256"] = "b" * 64
+            elif problem == "category":
+                final["category"] = "invalidImage"
+            elif problem == "pending":
+                final["state"] = "fetching"
+            with self.subTest(problem=problem), patch.object(kit, "get_media", return_value=final):
+                if problem is None:
+                    got = kit.confirm_pf_refresh(api, "https://example.com/logo", pin, row,
+                        clock=lambda: clock.now, sleep=clock.sleep)
+                    self.assertEqual(got, final)
+                    self.assertEqual(row["reasonCode"], "unreachable")
+                    self.assertTrue(row["failedWithSameSha"])
+                else:
+                    with self.assertRaisesRegex(kit.Failure, "block didn't stop the engine's own fetch"):
+                        kit.confirm_pf_refresh(api, "https://example.com/logo", pin, row,
+                            clock=lambda: clock.now, sleep=clock.sleep)
+                    self.assertFalse(row["failedWithSameSha"])
+
+    def test_three_pf_tries_keep_polls_and_unload_on_failure(self):
+        self.assertTrue(callable(getattr(kit, "confirm_pf_offline", None)), "missing pf retry flow")
+        for success in (True, False):
+            block, fake, doc, measured = self.block()
+            block.authorize()
+            block.load(self.addresses)
+            record = doc["offlineCheck"] = {"tries": [], "accepted": False}
+            clock = OfflineConfirmationTests.Clock()
+            poll = {"anchorActive": True, "counterDelta": 0, "probe": {"blocked": success},
+                    "showNetwork": {"ok": True}, "accepted": success, "refresh": {}}
+            prompt = Mock()
+            if success:
+                self.assertTrue(kit.confirm_pf_offline(block, lambda: dict(poll), record, prompt=prompt,
+                    emit=Mock(), clock=lambda: clock.now, sleep=clock.sleep))
+                self.assertEqual(len(record["tries"]), 1)
+            else:
+                with self.assertRaisesRegex(kit.Failure, "3 tries.*setup failure, not a product failure"):
+                    kit.confirm_pf_offline(block, lambda: dict(poll), record, prompt=prompt,
+                        emit=Mock(), clock=lambda: clock.now, sleep=clock.sleep)
+                self.assertEqual(len(record["tries"]), 3)
+                self.assertTrue(all(len(r["polls"]) == 10 for r in record["tries"]))
+                self.assertTrue(doc["pfBlock"]["restored"])
+                self.assertTrue(measured["pfCleanup"])
+            block.cleanup()
+
+    def test_parsers_fail_closed_and_count_only_the_labelled_rule(self):
+        self.assertTrue(callable(getattr(kit, "pf_status", None)), "missing pf parsers")
+        self.assertEqual(kit.pf_status("No ALTQ support\nStatus: Enabled for 0 days\n"), "Enabled")
+        self.assertEqual(kit.pf_status("Status: Disabled\n"), "Disabled")
+        self.assertEqual(kit.pf_packets('@0 block return out quick to <d064logo> label "d064-test"\n  [ Evaluations: 2 Packets: 7 Bytes: 420 States: 0 ]\n', "d064-test"), 7)
+        self.assertEqual(kit.pf_table_count("   192.0.2.1\n   2001:db8::1\n"), 2)
+        for fn, args in ((kit.pf_status, ("private garbage",)),
+                         (kit.pf_packets, ('block out label "other"\n Packets: 100', "d064-test")),
+                         (kit.pf_packets, ('block out label "d064-test"\n Packets: huh', "d064-test")),
+                         (kit.pf_table_count, ("private garbage",))):
+            with self.subTest(fn=fn), self.assertRaises(kit.Failure):
+                fn(*args)
+
+
+class PfIntegrationTests(unittest.TestCase):
+    def test_default_main_uses_pf_and_cable_option_avoids_privilege(self):
+        import contextlib
+        import io
+        import tempfile
+        import json
+        from unittest.mock import patch
+        self.assertTrue(callable(getattr(kit, "pf_guard", None)), "missing signal-aware pf scope")
+        for mode in ([], ["--offline-mode", "cable"]):
+            common, pf = Mock(), Mock()
+            common.co_load.return_value = []
+            seen = []
+            def row(*args, **kwargs):
+                seen.append(kwargs.get("pf"))
+                raise kit.Failure("unit stop")
+            with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+                root = Path(temp)
+                (root / "VERSION").write_text("unit")
+                for obj, name, kwargs in ((kit, "ROOT", {"new": root}),
+                    (kit.sys, "argv", {"new": ["d064-kit.py"] + mode}),
+                    (kit, "check_paths", {}), (kit, "validate_url", {"return_value": ("example.com", 443)}),
+                    (kit, "load", {"return_value": common}), (kit, "PfBlock", {"return_value": pf}),
+                    (kit, "pf_guard", {"side_effect": lambda b: contextlib.nullcontext()}),
+                    (kit.show_kit, "launch_app", {}), (kit, "discover", {"return_value": (Mock(token="unit-token"), 111)}),
+                    (kit, "run_row", {"side_effect": row}), (kit.driver, "stop_ndi_watch", {}),
+                    (kit.show_kit, "stop", {}), (kit.show_kit, "add_private_key", {}),
+                    (kit.show_kit, "keep_logs_default", {"return_value": False}), (kit.show_kit, "cleanup_profile", {})):
+                    stack.enter_context(patch.object(obj, name, **kwargs))
+                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                self.assertEqual(kit.main(), 1)
+                result = json.loads(next(root.glob("results/*/d064.json")).read_text())
+                self.assertEqual(result["offlineMode"], "cable" if mode else "pf")
+                self.assertEqual(seen, [None if mode else pf])
+                if mode:
+                    pf.authorize.assert_not_called()
+                else:
+                    pf.authorize.assert_called_once()
+                    pf.cleanup.assert_called_once()
+
+    def test_three_try_pf_failure_survives_main_writer_and_unloads(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        from unittest.mock import patch
+        pin = dict(state="saved", sha256="a" * 64, bytes=12, blanked=False, checkedAt=123, fetchedAt=123)
+        api, app, pictures, observation, common = Mock(), Mock(), Mock(), Mock(), Mock()
+        api.token = "only-unit-token"
+        api.call.return_value = {"ndi": {"runtime": {"state": "ok"}}}
+        observation.thread.ident = None
+        pictures.latest.return_value = (0, b"jpeg")
+        common.co_load.return_value = []
+        baseline = OfflineConfirmationTests.poll("reachable", "online")
+        baseline["probe"]["perAddress"] = [{"errno": None}] * 2
+        baseline["interfaces"]["onlinePaths"] = ["en0"]
+        clock, fake = OfflineConfirmationTests.Clock(), FakePf()
+        confirm, constructor = kit.confirm_pf_offline, kit.PfBlock
+        def factory(run_id, result, measured, **kwargs):
+            return constructor(run_id, result, measured, runner=fake, admin=lambda: True, emit=Mock())
+        def failed_confirm(*args):
+            return confirm(*args, prompt=Mock(), emit=Mock(), clock=lambda: clock.now, sleep=clock.sleep)
+        with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+            root = Path(temp)
+            (root / "VERSION").write_text("unit")
+            patches: list = [(kit, "ROOT", {"new": root}), (kit.sys, "argv", {"new": ["d064-kit.py"]}),
+                (kit, "check_paths", {}), (kit, "validate_url", {"return_value": ("example.com", 443)}),
+                (kit, "load", {"return_value": common}), (kit, "PfBlock", {"side_effect": factory}),
+                (kit.show_kit, "launch_app", {"return_value": app}), (kit, "discover", {"return_value": (api, 111)}),
+                (kit, "setup_item", {"return_value": "1"}), (kit, "get_media", {"return_value": pin}),
+                (kit, "resolve_addresses", {"return_value": (PfTests.addresses, "resolved")}),
+                (kit, "network_poll", {"return_value": baseline}),
+                (kit, "pf_poll", {"return_value": {"anchorActive": True, "counterDelta": 0,
+                    "probe": {"blocked": False}, "showNetwork": {"ok": True}, "accepted": False, "refresh": {}}}),
+                (kit, "confirm_pf_offline", {"side_effect": failed_confirm}),
+                (kit, "Pictures", {"return_value": pictures}), (kit, "Observation", {"return_value": observation}),
+                (kit, "decode_picture", {"return_value": []}), (kit.time, "sleep", {}),
+                (kit.driver, "check_ndi", {}), (kit.driver, "execute_api", {}), (kit.driver, "stop_ndi_watch", {}),
+                (kit.show_kit, "stop", {}), (kit.show_kit, "add_private_key", {}),
+                (kit.show_kit, "keep_logs_default", {"return_value": False}), (kit.show_kit, "cleanup_profile", {})]
+            for obj, name, kwargs in patches:
+                stack.enter_context(patch.object(obj, name, **kwargs))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            self.assertEqual(kit.main(), 1)
+            result = json.loads(next(root.glob("results/*/d064.json")).read_text())
+            self.assertEqual(len(result["offlineCheck"]["tries"]), 3)
+            self.assertTrue(all(len(r["polls"]) == 10 for r in result["offlineCheck"]["tries"]))
+            self.assertFalse(result["offlineCheck"]["accepted"])
+            self.assertFalse(result["offlineConfirmed"])
+            self.assertTrue(result["pfBlock"]["restored"])
+            self.assertTrue(result["pfBlock"]["tokenReleased"])
+            self.assertEqual(result["pfBlock"]["anchorRulesAfter"], 0)
+            self.assertEqual(result["verdict"]["pfCleanup"], "PASS")
+            self.assertEqual(result["verdict"]["overall"], "FAIL")
+            self.assertTrue(result["checks"]["evidenceScan"])
+
+    def test_failed_refresh_baseline_keeps_no_fetch_rule_strict(self):
+        self.assertTrue(callable(getattr(kit, "pf_guard", None)), "missing pf integration")
+        pin = dict(state="unreachableUsingCopy", sha256="a" * 64, blanked=False, checkedAt=123, fetchedAt=123)
+        self.assertTrue(kit.copy_checks(pin, [pin])["noFetch"])
+        self.assertFalse(kit.copy_checks(pin, [dict(pin, state="saved")])["noFetch"])
+        self.assertFalse(kit.copy_checks(pin, [dict(pin, checkedAt=124)])["noFetch"])
+        self.assertFalse(kit.copy_checks(pin, [dict(pin, state="fetching")])["noFetch"])
+
+
+def make_pf_tools(directory):
+    """Unprivileged fake executables; used by process tests and kit rehearsals.
+
+    Only the private state file contains documentation addresses. The call log
+    never stores rule stdin, tokens, local paths, or addresses.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    sudo = directory / "sudo"
+    sudo.write_text('''#!/usr/bin/python3
+import os, sys
+from pathlib import Path
+root = Path(__file__).resolve().parent
+args = sys.argv[1:]
+with (root / "calls.log").open("a") as log:
+    log.write("watchdog-arm\\n" if "/bin/sh" in args else "sudo-auth\\n" if args[-1:] == ["-v"] else "sudo-noninteractive\\n")
+if args[-1:] == ["-v"]:
+    sys.exit(0)
+if args[:1] != ["-n"] or args[1] not in (str(root / "pfctl"), "/bin/sh"):
+    sys.exit(77)
+os.execv(args[1], args[1:])
+''')
+    fake = directory / "pfctl"
+    fake.write_text('''#!/usr/bin/python3
+import ipaddress, json, sys
+from pathlib import Path
+root = Path(__file__).resolve().parent
+path = root / "state.json"
+s = json.loads(path.read_text()) if path.exists() else {"before":"Disabled", "rule":"", "table":[], "tokens":[], "packets":0}
+a = sys.argv[1:]
+with (root / "calls.log").open("a") as log:
+    log.write("pfctl " + ("-X <enable-reference>" if a[:1] == ["-X"] else "-k <logo-address>" if "-k" in a else " ".join(a)) + "\\n")
+text, rc = "", 0
+if a == ["-s", "info"]:
+    text = "Status: " + ("Enabled" if s["tokens"] or s["before"] == "Enabled" else "Disabled") + " for 0 days\\n"
+elif a == ["-sr"]:
+    text = 'anchor "com.apple/*" all\\n'
+elif a == ["-E"]:
+    token = str(12345 + len(s["tokens"]))
+    s["tokens"].append(token)
+    text = "pf enabled\\nToken : " + token + "\\n"
+elif a[:1] == ["-X"]:
+    if a[1] in s["tokens"]:
+        s["tokens"].remove(a[1])
+    else:
+        rc = 1
+elif a[:2] == ["-a", "com.apple/noplayout.d064"]:
+    if a[2:] == ["-f", "-"]:
+        rules = sys.stdin.read()
+        s["rule"] = rules.splitlines()[1] + "\\n"
+        s["table"] = [v.strip() for v in rules.split("{", 1)[1].split("}", 1)[0].split(",")]
+    elif a[2:] == ["-sr"]:
+        text = s["rule"]
+    elif a[2:] == ["-vsr"]:
+        text = s["rule"] + " [ Evaluations: 1 Packets: %d Bytes: 40 States: 0 ]\\n" % s["packets"]
+    elif a[2:] == ["-t", "d064logo", "-T", "show"]:
+        text = "\\n".join(s["table"]) + "\\n"
+    elif a[2:] == ["-F", "all"]:
+        s["rule"], s["table"] = "", []
+    else:
+        rc = 78
+elif a == ["--d064-simulated-probe"]:
+    s["packets"] += len(s["table"])
+    text = json.dumps({"perAddress": [{"family": "inet6" if ipaddress.ip_address(v).version == 6 else "inet", "errno":"EACCES", "outcome":"timeout-unknown", "ms":0} for v in s["table"]], "elapsedMs":0, "result":"simulated-block"})
+elif a == ["--d064-simulated-refresh"]:
+    text = json.dumps({"failedWithSameSha":True, "reasonCode":"unreachable"})
+elif "-k" not in a:
+    rc = 79
+path.write_text(json.dumps(s))
+sys.stdout.write(text)
+sys.exit(rc)
+''')
+    sudo.chmod(0o700)
+    fake.chmod(0o700)
+    return directory
+
+
+class PfProcessTests(unittest.TestCase):
+    def test_real_process_exit_paths_release_once_and_sigkill_watchdog_survives(self):
+        import json
+        import os
+        import signal
+        import subprocess
+        import tempfile
+        import time
+        self.assertTrue(callable(getattr(kit, "pf_guard", None)), "missing protected firewall scope")
+        for mode in ("normal", "failure", "exception", "atexit", "SIGINT", "SIGTERM", "SIGHUP", "SIGKILL", "new-label"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                tools = make_pf_tools(root / "tools")
+                child_file = root / "child.py"
+                child_file.write_text('import importlib.util, json, sys, time\nfrom pathlib import Path\n'
+                    'spec = importlib.util.spec_from_file_location("kit", ' + repr(str(ROOT / "scripts/lib/d064-kit.py")) + ')\n'
+                    'kit = importlib.util.module_from_spec(spec); spec.loader.exec_module(kit)\n'
+                    'root = Path(__file__).parent\nresult, measured = {}, {}\n'
+                    'block = kit.PfBlock("process", result, measured, dry_run=True, tools=root / "tools", watchdog_seconds=2)\n'
+                    'def work():\n    block.authorize()\n    block.load(json.loads(' + repr(json.dumps(PfTests.addresses)) + '))\n'
+                    '    (root / "ready").touch()\n'
+                    '    if sys.argv[1] == "failure": raise kit.Failure("expected")\n'
+                    '    if sys.argv[1] == "exception": raise RuntimeError("expected")\n'
+                    '    if sys.argv[1] not in ("normal", "atexit"): time.sleep(60)\n'
+                    'try:\n    if sys.argv[1] == "atexit": work()\n'
+                    '    else:\n        with kit.pf_guard(block): work()\n'
+                    'except (Exception, KeyboardInterrupt): pass\n')
+                child = subprocess.Popen(["/usr/bin/python3", str(child_file), mode], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                try:
+                    end = time.monotonic() + 10
+                    while not (root / "ready").exists() and child.poll() is None and time.monotonic() < end:
+                        time.sleep(.02)
+                    self.assertTrue((root / "ready").exists(), child.communicate(timeout=2)[1] if child.poll() is not None else "load timed out")
+                    if mode == "new-label":
+                        state = json.loads((tools / "state.json").read_text())
+                        state["rule"] = state["rule"].replace("d064-process", "d064-newer")
+                        state["tokens"].append("98765")
+                        (tools / "state.json").write_text(json.dumps(state))
+                        child.kill()
+                    elif mode.startswith("SIG"):
+                        os.kill(child.pid, getattr(signal, mode))
+                    child.communicate(timeout=10)
+                    if mode in ("SIGKILL", "new-label"):
+                        time.sleep(2.5)
+                    state = json.loads((tools / "state.json").read_text())
+                    calls = (tools / "calls.log").read_text()
+                    if mode == "new-label":
+                        self.assertIn('label "d064-newer"', state["rule"])
+                        self.assertEqual(state["tokens"], ["98765"])
+                        self.assertNotIn("-F all", calls)
+                    else:
+                        self.assertEqual(state["rule"], "")
+                        self.assertEqual(state["tokens"], [])
+                        self.assertEqual(calls.count("-F all"), 1)
+                        self.assertEqual(calls.count("-X <enable-reference>"), 1)
+                    self.assertIn("watchdog-arm", calls)
+                    self.assertEqual(kit.scanner.findings(calls.encode(), []), [])
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait()
+                    # Let every fake watchdog finish before its temp dir disappears.
+                    time.sleep(2.2)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,11 @@
 """D-064 pinned web image acceptance row. Python 3.9 standard library only."""
 
 
+import atexit
+import contextlib
+import grp
+import hashlib
+import shlex
 import errno
 import concurrent.futures
 import argparse
@@ -73,6 +78,7 @@ def media_snapshot(entry):
     copy = entry.get("copy") or {}
     match = re.fullmatch(r"/media/([0-9a-f]{64})\.(png|jpg|gif|webp|avif|svg)", copy.get("src", ""))
     return {"state": entry.get("state"), "blanked": entry.get("blanked"),
+            "category": entry.get("category") if entry.get("category") in ("unreachable", "timeout") else None,
             "sha256": match[1] if match else None, "bytes": copy.get("bytes"),
             "fetchedAt": copy.get("fetchedAt"), "checkedAt": entry.get("checkedAt"),
             "mediaType": copy.get("mediaType")}
@@ -86,7 +92,7 @@ def copy_checks(original, snapshots):
     timestamps_known = all(isinstance(original.get(k), int) and not isinstance(original.get(k), bool)
                            and original[k] > 0 for k in ("checkedAt", "fetchedAt"))
     unchanged = same and saved and timestamps_known and all(
-        s.get("state") == original.get("state") == "saved" and
+        s.get("state") == original.get("state") and original.get("state") in ("saved", "unreachableUsingCopy") and
         s.get("checkedAt") == original.get("checkedAt") and
         s.get("fetchedAt") == original.get("fetchedAt") for s in snapshots)
     return {"sameSha": bool(same), "savedCopy": bool(saved), "noFetch": bool(unchanged)}
@@ -160,6 +166,8 @@ def verdicts(measured, dry_run):
                           ("recoveryK1", ("healthyNewPid", "cropMatch", "sameSha", "noFetch"))):
         values = measured.get(section, {})
         result[section] = "PASS" if all(values.get(k) is True for k in keys) else "FAIL"
+    if "pfCleanup" in measured:
+        result["pfCleanup"] = "PASS" if measured["pfCleanup"] is True else "FAIL"
     if dry_run:
         result["offlineConfirmed"] = "SKIPPED"
     failures = [k for k, v in result.items() if v == "FAIL"]
@@ -296,7 +304,7 @@ def resolve_addresses(host, port):
 
 def resolve_child(host, port):
     try:
-        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        addresses = socket.getaddrinfo(host, port, socket.AF_UNSPEC, socket.SOCK_STREAM)
         # Drop duplicate records; keep the tuples only in memory/our private pipe.
         unique = list(dict.fromkeys(addresses))
         return {"addresses": unique, "dns": "resolved" if unique else "failed:EAI_NONAME"}
@@ -334,7 +342,7 @@ def tcp_probe(addresses):
     if addresses:
         try:
             child = subprocess.run([sys.executable, str(Path(__file__).resolve()),
-                                    "--cached-tcp-probe", json.dumps(addresses)],
+                                    "--cached-tcp-probe"], input=json.dumps(addresses),
                                    capture_output=True, text=True, timeout=3)
             if child.returncode != 0:
                 reason = "CHILD_EXIT"
@@ -496,6 +504,411 @@ def prepare_offline_check(host, port, result):
         raise Failure("offline detector self-check failed: probe=%s, interfaces=%s; setup failure, not a product failure" %
                       (baseline["probe"]["result"], baseline["interfaces"]["signal"]))
     return addresses
+
+
+def pf_status(text):
+    values = re.findall(r"^Status: (Enabled|Disabled)(?:\s.*)?$", text, re.M)
+    if len(values) != 1:
+        raise Failure("Couldn't read the firewall status; setup failure, not a product failure")
+    return values[0]
+
+
+def pf_packets(text, label):
+    # -vsr may include @0 and a separate evaluation/packet/byte counter line.
+    rules = [line for line in text.splitlines() if re.match(r"^(?:@\d+\s+)?(?:block|pass)\b", line)]
+    counts = re.findall(r"\bPackets:\s*(\d+)\b", text)
+    if len(rules) != 1 or ('label "' + label + '"') not in rules[0] or len(counts) != 1:
+        raise Failure("Couldn't read the logo firewall counter; setup failure, not a product failure")
+    return int(counts[0])
+
+
+def pf_table_count(text):
+    try:
+        values = [ipaddress.ip_address(line.strip()) for line in text.splitlines() if line.strip()]
+        if len(values) != len(set(values)):
+            raise ValueError()
+        return len(values)
+    except ValueError:
+        raise Failure("Couldn't read the logo firewall table; setup failure, not a product failure") from None
+
+
+PF_ANCHOR = "com.apple/noplayout.d064"
+PF_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+@contextlib.contextmanager
+def defer_pf_signals(deliver=True):
+    # Other kit threads can receive a process-directed signal while main is
+    # masked; Python still dispatches their handler on main. Queue the handler
+    # as well as masking main/its root children until the token is recorded.
+    queued = []
+    handlers = {sig: signal.signal(sig, lambda signum, frame: queued.append(signum)) for sig in PF_SIGNALS}
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, PF_SIGNALS)
+    try:
+        yield
+    finally:
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        finally:
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
+        if deliver and queued:
+            handler = handlers[queued[0]]
+            if callable(handler):
+                handler(queued[0], None)
+            elif handler != signal.SIG_IGN:
+                raise KeyboardInterrupt()
+
+
+def is_admin():
+    try:
+        return grp.getgrnam("admin").gr_gid in set(os.getgroups()) | {os.getgid()}
+    except KeyError:
+        return False
+
+
+class PfBlock:
+    """Own only one anchor and one pf enable reference, never the global ruleset.
+
+    runner/admin are dependency injection for tests, not environment overrides.
+    tools can replace executables only for an explicit, non-root dry rehearsal.
+    No elevated process executes a kit file or inherits a new session/TTY.
+    """
+    def __init__(self, run_id, result, measured, runner=None, admin=None, emit=print,
+                 dry_run=False, tools=None, watchdog_seconds=600):
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", run_id):
+            raise Failure("Invalid firewall run label")
+        if (tools is not None or watchdog_seconds != 600) and not dry_run:
+            raise Failure("Firewall test overrides need --dry-run")
+        if dry_run and (tools is None or os.geteuid() == 0):
+            raise Failure("Firewall dry run needs fake tools and a non-root account; no real sudo or pfctl will run")
+        self.sudo, self.pfctl = "/usr/bin/sudo", "/sbin/pfctl"
+        if tools is not None:
+            self.sudo, self.pfctl = (str((tools / n).resolve()) for n in ("sudo", "pfctl"))
+            if any(not Path(p).is_file() or not os.access(p, os.X_OK) for p in (self.sudo, self.pfctl)):
+                raise Failure("Firewall dry run needs executable fake sudo and pfctl")
+        self.runner, self.admin, self.emit = runner or subprocess.run, admin or is_admin, emit
+        self.dry_run, self.seconds = dry_run, watchdog_seconds
+        self.label, self.token = "d064-" + run_id, None
+        self.authorized = self.touched = self.closed = self.enable_attempted = False
+        self.done, self.keepalive = threading.Event(), None
+        self.measured = measured
+        self.record = result["pfBlock"] = {"anchor": PF_ANCHOR, "label": self.label,
+            "addressCount": {"inet": 0, "inet6": 0}, "statusBefore": None,
+            "tokenObtained": False, "watchdog": {"armed": False, "seconds": self.seconds},
+            "tokenReleased": False, "restored": False, "simulated": dry_run}
+        atexit.register(self.cleanup)
+
+    def root(self, args, stdin=None, check=True):
+        try:
+            child = self.runner([self.sudo, "-n", self.pfctl] + args,
+                input=stdin, capture_output=True, text=True, timeout=8,
+                env=dict(os.environ, LC_ALL="C", LANG="C"))
+        except (OSError, subprocess.TimeoutExpired):
+            raise Failure("The logo firewall command couldn't finish; setup failure, not a product failure") from None
+        if check and child.returncode != 0:
+            # No argv/stdout/stderr in evidence: states and tables can carry addresses.
+            raise Failure("The logo firewall command was refused; setup failure, not a product failure")
+        return child
+
+    def authorize(self):
+        if not self.dry_run and not self.admin():
+            raise Failure("This step needs an administrator account on this Mac. Log in as an admin and run the kit again.")
+        self.emit("The kit will block only the logo's web address on this Mac for up to 10 minutes. The show network, NDI, noComms and remote access stay up. Enter your Mac password once when asked.")
+        # Foreground, inherited Terminal stdin/stdout; never read the password.
+        try:
+            child = self.runner([self.sudo, "-v"], timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            raise Failure("Administrator permission wasn't granted; setup failure, not a product failure") from None
+        if child.returncode:
+            raise Failure("Administrator permission wasn't granted; setup failure, not a product failure")
+        self.authorized = True
+        self.keepalive = threading.Thread(target=self.keep_ticket, daemon=True)
+        self.keepalive.start()
+
+    def keep_ticket(self):
+        while not self.done.wait(60):
+            try:
+                child = self.runner([self.sudo, "-n", "-v"], capture_output=True, timeout=8)
+                if child.returncode:
+                    self.record["ticketRefreshFailed"] = True
+            except (OSError, subprocess.TimeoutExpired):
+                self.record["ticketRefreshFailed"] = True
+
+    def arm_watchdog(self):
+        # All commands elevated here are immutable system binaries. The shell only
+        # uses builtins plus sleep/pfctl; it never reads or executes kit-owned files.
+        p, a = shlex.quote(self.pfctl), shlex.quote(PF_ANCHOR)
+        script = ('( trap "" HUP INT TERM; /bin/sleep %d; '
+                  'rules=$(%s -a %s -sr 2>/dev/null); '
+                  'case "$rules" in *\'%s\'*) %s -a %s -F all >/dev/null 2>&1 ;; esac; '
+                  '%s -X %s >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &' %
+                  (self.seconds, p, a, 'label "' + self.label + '"', p, a, p, self.token))
+        try:
+            child = self.runner([self.sudo, "-n", "/bin/sh", "-c", script],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=8, cwd="/", env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
+        except (OSError, subprocess.TimeoutExpired):
+            raise Failure("Couldn't start the ten-minute firewall undo timer") from None
+        if child.returncode:
+            raise Failure("Couldn't start the ten-minute firewall undo timer")
+        self.record["watchdog"]["armed"] = True
+
+    def load(self, addresses):
+        if not self.authorized or self.closed:
+            raise Failure("Firewall permission is not ready")
+        values = sorted({str(ipaddress.ip_address(a[4][0])) for a in addresses})
+        if not values:
+            raise Failure("No logo addresses to block; setup failure, not a product failure")
+        self.record["addressCount"] = {"inet": sum(ipaddress.ip_address(a).version == 4 for a in values),
+                                       "inet6": sum(ipaddress.ip_address(a).version == 6 for a in values)}
+        self.count = len(values)
+        rule = 'block return out quick to <d064logo> label "' + self.label + '"\n'
+        normalized = 'table <d064logo> { <addresses> }\n' + rule
+        self.record["rulesSha256"] = hashlib.sha256(normalized.encode()).hexdigest()
+        try:
+            with defer_pf_signals():
+                self.record["statusBefore"] = pf_status(self.root(["-s", "info"]).stdout)
+                main = self.root(["-sr"]).stdout
+                if not re.search(r'^anchor "com\.apple/\*"(?: all)?\s*$', main, re.M):
+                    raise Failure("The Mac's built-in firewall rules aren't loaded, so the kit can't block the logo safely.")
+                if self.root(["-a", PF_ANCHOR, "-sr"]).stdout.strip():
+                    raise Failure("Another logo firewall test still owns the anchor. Wait ten minutes before trying again.")
+                # Mark before loading so partial load failures still get undone.
+                self.touched = True
+                self.root(["-a", PF_ANCHOR, "-f", "-"], 'table <d064logo> { ' + ', '.join(values) + ' }\n' + rule)
+                self.record["loadedAtUtcMs"] = int(time.time() * 1000)
+                self.enable_attempted = True
+                enabled = self.root(["-E"])
+                match = re.findall(r"^Token\s*:\s*([0-9]+)\s*$", enabled.stdout + "\n" + enabled.stderr, re.M)
+                if len(match) != 1:
+                    raise Failure("Couldn't read the firewall enable token; the logo block will be removed")
+                self.token = match[0]
+                self.record["tokenObtained"] = True
+                self.arm_watchdog()
+                has_states = False
+                if self.record["statusBefore"] == "Enabled":
+                    # Anchor rules hide stateful passes from main -sr. Inspect the
+                    # in-memory state listing too; never retain or print it.
+                    states = self.root(["-ss"]).stdout
+                    has_states = any(address in states for address in values)
+                if self.record["statusBefore"] == "Enabled" and (has_states or re.search(r"\b(?:keep|modulate|synproxy) state\b", main)):
+                    for address in values:
+                        self.root(["-k", "0.0.0.0/0" if ipaddress.ip_address(address).version == 4 else "::/0", "-k", address])
+                self.readback()
+        except BaseException:
+            self.cleanup()
+            raise
+
+    def readback(self):
+        text = self.root(["-a", PF_ANCHOR, "-sr"]).stdout.strip()
+        # pfctl canonicalizes the implicit source as `from any`.
+        pattern = r'block return out quick (?:from any )?to <d064logo> label "' + re.escape(self.label) + '"'
+        if not re.fullmatch(pattern, text):
+            raise Failure("The logo firewall rule didn't read back exactly; setup failure, not a product failure")
+        count = pf_table_count(self.root(["-a", PF_ANCHOR, "-t", "d064logo", "-T", "show"]).stdout)
+        if count != self.count or pf_status(self.root(["-s", "info"]).stdout) != "Enabled":
+            raise Failure("The logo firewall table or enable state didn't read back; setup failure, not a product failure")
+        self.record["readback"] = {"rules": 1, "tableCount": count}
+        return True
+
+    def packets(self):
+        return pf_packets(self.root(["-a", PF_ANCHOR, "-vsr"]).stdout, self.label)
+
+    def cleanup(self):
+        if self.closed:
+            return
+        with defer_pf_signals(deliver=False):
+            ok = not self.enable_attempted or self.token is not None
+            try:
+                if self.touched:
+                    # Do not let an old owner's finally flush a newer run.
+                    rules = self.root(["-a", PF_ANCHOR, "-sr"]).stdout
+                    if (not rules.strip() or ('label "' + self.label + '"') in rules or
+                            not re.search(r'label "d064-[A-Za-z0-9-]+"', rules)):
+                        self.root(["-a", PF_ANCHOR, "-F", "all"])
+                    else:
+                        ok = False
+            except Exception:
+                ok = False
+            # Token release must still be tried if flush/readback failed.
+            if self.token:
+                try:
+                    self.record["tokenReleased"] = self.root(["-X", self.token], check=False).returncode == 0
+                    ok = ok and self.record["tokenReleased"]
+                except Exception:
+                    ok = False
+            if self.touched:
+                try:
+                    after = self.root(["-a", PF_ANCHOR, "-sr"]).stdout
+                    self.record["anchorRulesAfter"] = len([s for s in after.splitlines() if s.strip()])
+                    self.record["statusAfter"] = pf_status(self.root(["-s", "info"]).stdout)
+                    self.record["restored"] = self.record["statusAfter"] == self.record["statusBefore"]
+                    ok = ok and self.record["restored"] and self.record["anchorRulesAfter"] == 0
+                except Exception:
+                    ok = False
+                self.record["unloadedAtUtcMs"] = int(time.time() * 1000)
+                self.measured["pfCleanup"] = bool(ok)
+                if not ok:
+                    fix = ('sudo /sbin/pfctl -X ' + self.token if self.token else
+                           'sudo /sbin/pfctl -a ' + PF_ANCHOR + ' -F all')
+                    self.emit("FIREWALL CLEANUP FAILED. Keep this Terminal open. Run: " + fix)
+            else:
+                self.measured["pfCleanup"] = True
+            self.done.set()
+            if self.keepalive:
+                self.keepalive.join(timeout=10)
+            self.closed = True
+            atexit.unregister(self.cleanup)
+
+
+@contextlib.contextmanager
+def pf_guard(block):
+    def interrupted(signum, frame):
+        raise KeyboardInterrupt()
+    handlers = {sig: signal.signal(sig, interrupted) for sig in PF_SIGNALS}
+    try:
+        yield block
+    finally:
+        try:
+            block.cleanup()
+        finally:
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
+
+
+def prepare_pf_check(host, port, result, api):
+    record = result["offlineCheck"] = {"rule": "labelled anchor + blocked TCP + packet delta >= address count + en0/health/NDI online + failed engine refresh with same SHA; 3 tries x 10 s, refresh <= 30 s",
+        "baseline": None, "tries": [], "accepted": False}
+    # DNS is collected online, right after the pin, not while the block is active.
+    addresses = {}
+    for attempt in range(3):
+        resolved, _ = resolve_addresses(host, port)
+        for row in resolved:
+            key = (row[0], row[4][0])
+            addresses[key] = row
+        if attempt < 2:
+            time.sleep(1)
+    cached = list(addresses.values())
+    record["cachedAddressCount"] = len(cached)
+    record["cachedFamilies"] = sorted({address_family(a) for a in cached})
+    if not cached:
+        raise Failure("No cached logo addresses; setup failure, not a product failure")
+    baseline = record["baseline"] = network_poll(host, port, cached)
+    baseline["ndiRuntimeState"] = api.call("GET", "/api/v1/health")["ndi"]["runtime"]["state"]
+    if (baseline["interfaces"]["signal"] != "online" or "en0" not in baseline["interfaces"]["onlinePaths"] or
+            not any(r.get("errno") is None for r in baseline["probe"]["perAddress"])):
+        raise Failure("offline detector self-check failed: the logo must connect and the show network (en0) must be up; setup failure, not a product failure")
+    return cached
+
+
+def pf_poll(block, api, addresses, ndi_baseline):
+    sample = {"atUtcMs": int(time.time() * 1000), "anchorActive": False,
+              "counterDelta": 0, "probe": {"blocked": False}, "showNetwork": {"ok": False},
+              "refresh": {"checked": False}, "accepted": False}
+    try:
+        sample["anchorActive"] = block.readback()
+        before = block.packets()
+        tcp = (json.loads(block.root(["--d064-simulated-probe"]).stdout) if block.dry_run else tcp_probe(addresses))
+        sample["simulated"] = block.dry_run
+        after = block.packets()
+        sample["counterDelta"] = after - before
+        rows = tcp.get("perAddress", [])
+        # pf on XNU may refuse, reset, time out or report no route. Require a real
+        # socket errno, not our probe-child diagnostic codes, on EVERY address.
+        blocked = len(rows) == len(addresses) > 0 and all(r.get("errno") in errno.errorcode.values() for r in rows)
+        sample["probe"] = dict(tcp, blocked=blocked, addressCount=len(addresses))
+    except Failure:
+        sample["firewallReadbackFailed"] = True
+    interfaces = interface_snapshot()
+    health_ok, ndi_state = False, None
+    try:
+        ndi_state = api.call("GET", "/api/v1/health")["ndi"]["runtime"]["state"]
+        health_ok = True
+    except Exception:
+        pass
+    sample["showNetwork"] = {"interfaces": interfaces, "healthOk": health_ok,
+        "ndiRuntimeState": ndi_state if ndi_state in ("ok", "missing", "error", "unavailable") else "unknown",
+        "ndiUnchanged": ndi_state == ndi_baseline,
+        "ok": interfaces["signal"] == "online" and "en0" in interfaces["onlinePaths"] and health_ok and ndi_state == ndi_baseline}
+    sample["accepted"] = (sample["anchorActive"] and sample["probe"]["blocked"] and
+                          sample["counterDelta"] >= len(addresses) > 0 and sample["showNetwork"]["ok"])
+    return sample
+
+
+def pf_operator_lines(sample):
+    lines = []
+    if not sample["anchorActive"]:
+        lines.append("The logo firewall rule couldn't be verified, so the kit can't continue safely.")
+    if not sample["probe"]["blocked"]:
+        lines.append("The logo's web address still answers, or the test connection couldn't be checked, so the block isn't proven.")
+    if sample["counterDelta"] < sample["probe"].get("addressCount", 1):
+        lines.append("The firewall counter didn't move enough, so the kit can't prove the block caught every test connection.")
+    network = sample["showNetwork"]
+    if not network["ok"]:
+        interfaces = network.get("interfaces", {})
+        if interfaces.get("signal") != "online" or "en0" not in interfaces.get("onlinePaths", []):
+            lines.append("The show network (en0) looks down; check it before continuing.")
+        if not network.get("healthOk"):
+            lines.append("The kit's engine isn't answering its health check.")
+        if not network.get("ndiUnchanged"):
+            lines.append("The NDI runtime changed; check it before continuing.")
+    return lines
+
+
+def confirm_pf_offline(block, poll, record, prompt=input, emit=print,
+                       clock=time.monotonic, sleep=time.sleep):
+    try:
+        for attempt in range(1, 4):
+            row = {"try": attempt, "polls": [], "accepted": False, "operatorLines": []}
+            record["tries"].append(row)
+            if not block.dry_run:
+                prompt("Press Return to check the logo-only block. Leave cables and Wi-Fi connected, and leave noComms running."
+                       if attempt == 1 else "Fix that, then press Return to check again (try %d of 3)." % attempt)
+            end = clock() + 10
+            while clock() < end:
+                started = clock()
+                sample = poll()
+                row["polls"].append(sample)
+                if sample["accepted"]:
+                    row["accepted"] = True
+                    # The caller must still prove the engine's explicit fetch fails.
+                    return True
+                remaining = end - clock()
+                if remaining > 0:
+                    sleep(min(remaining, max(0, 1 - (clock() - started))))
+            row["operatorLines"] = pf_operator_lines(row["polls"][-1])
+            for line in row["operatorLines"]:
+                emit(line)
+        raise Failure("logo block not confirmed after 3 tries; setup failure, not a product failure")
+    except BaseException:
+        block.cleanup()
+        raise
+
+
+def confirm_pf_refresh(api, url, pin, record, clock=time.monotonic, sleep=time.sleep):
+    record.update(checked=True, failedWithSameSha=False, simulated=False, reasonCode=None)
+    queued = api.call("POST", "/api/v1/rundown/media/refresh", {"url": url})
+    end = clock() + 30
+    if url not in queued.get("queued", []):
+        raise Failure("the block didn't stop the engine's own fetch: refresh wasn't queued; setup failure, not a product failure")
+    while clock() < end:
+        media = get_media(api, url)
+        if media:
+            if media.get("sha256") != pin["sha256"] or media.get("blanked") is not False:
+                break
+            if media.get("state") == "unreachableUsingCopy":
+                reason = media.get("category")
+                if reason in ("unreachable", "timeout"):
+                    record.update(failedWithSameSha=True, reasonCode=reason)
+                    return media
+                break
+            if media.get("state") not in ("fetching",):
+                # The route enqueues the new fetch before returning; `saved` is
+                # therefore success, not a pending pre-refresh snapshot.
+                break
+        sleep(.1)
+    raise Failure("the block didn't stop the engine's own fetch with the saved SHA held; setup failure, not a product failure")
 
 
 def settings(port):
@@ -813,7 +1226,7 @@ def recover_copy(api, pictures, observation, pin, offline_start, post_take, raw,
     row.update(crop=match, monitorSinceHealthyMs=round((recovered_frame[0] - healthy_at) * 1000, 3))
 
 
-def run_row(api, app, raw, out, url, host, dry_run, result, measured):
+def run_row(api, app, raw, out, url, host, dry_run, result, measured, pf=None):
     take_id = setup_item(api, raw, url)
     result["setup"].update(takeId=take_id, channel="1", sourceName=SOURCE_NAME,
                            preview="D-056 default; no preview subscriber")
@@ -835,7 +1248,7 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured):
     result["pin"].update(copy=pin, observedSavedAfterSetMs=round((time.monotonic() - pin_started) * 1000, 3))
     measured["pin"] = True
     port = urllib.parse.urlsplit(url).port or 443
-    addresses = prepare_offline_check(host, port, result)
+    addresses = prepare_pf_check(host, port, result, api) if pf else prepare_offline_check(host, port, result)
     print("Pinned logo saved; offline detector checked online; opening the first CUE.", flush=True)
     if not dry_run:
         driver.check_ndi(api, require=True, bin_dir=ROOT / "bin", wait=20)
@@ -859,10 +1272,32 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured):
         # Set the booleans before prompting: a failed/interrupted attempt must still
         # request replug and preserve its accumulated diagnostic polls in main's writer.
         measured["offlineConfirmed"] = result["offlineConfirmed"] = False
-        measured["offlineConfirmed"] = confirm_offline(
-            dry_run, input, lambda: network_poll(host, port, addresses), result["offlineCheck"], host)
+        if pf:
+            pf.load(addresses)
+            confirm_pf_offline(pf, lambda: pf_poll(pf, api, addresses,
+                result["offlineCheck"]["baseline"]["ndiRuntimeState"]), result["offlineCheck"])
+            refresh = result["offlineCheck"]["tries"][-1]["polls"][-1]["refresh"]
+            if dry_run:
+                # The fake proves its fixture behavior, not an actual network block.
+                fake = json.loads(pf.root(["--d064-simulated-refresh"]).stdout)
+                refresh.update(checked=True, simulated=True, failedWithSameSha=fake.get("failedWithSameSha") is True,
+                               reasonCode="unreachable" if fake.get("reasonCode") == "unreachable" else None)
+                if not refresh["failedWithSameSha"] or refresh["reasonCode"] is None:
+                    raise Failure("Fake firewall refresh rehearsal failed")
+            else:
+                pin = confirm_pf_refresh(api, url, pin, refresh)
+            # Refresh is deliberate: start no-fetch measurement AFTER it finishes,
+            # anchored to the exact kept SHA/state/check timestamps it returned.
+            result["offlineCheck"]["postRefreshCopy"] = pin
+            offline_start = time.monotonic()
+            result["offlineCheck"]["accepted"] = not dry_run
+            measured["offlineConfirmed"] = "skipped (dry run)" if dry_run else True
+        else:
+            measured["offlineConfirmed"] = confirm_offline(
+                dry_run, input, lambda: network_poll(host, port, addresses), result["offlineCheck"], host)
         result["offlineConfirmed"] = measured["offlineConfirmed"]
-        result["offlineWindow"] = "conservative: unplug prompt start through post-recovery capture"
+        result["offlineWindow"] = ("after explicit blocked refresh through post-recovery capture" if pf else
+                                   "conservative: unplug prompt start through post-recovery capture")
         # Observe at least one media sample at the beginning of the offline window.
         time.sleep(.2)
         ndi_before = ndi_info(status)
@@ -911,20 +1346,31 @@ def run_row(api, app, raw, out, url, host, dry_run, result, measured):
         result["offlineMediaSamples"] = [{"sinceOfflineMs": round((r["mono"] - offline_start) * 1000, 3),
                                            "media": r["media"]} for r in observation.since(offline_start)]
     finally:
-        pictures.stop()
-        if observation.thread.ident is not None:
-            observation.stop()
+        if pf:
+            # Undo first, even if stopping a sampler failed or the Terminal died.
+            pf.cleanup()
+            measured["replug"] = measured.get("pfCleanup") is True
+            result["replug"] = "logo block removed automatically"
+        try:
+            pictures.stop()
+        finally:
+            if observation.thread.ident is not None:
+                observation.stop()
         if measured.get("offlineConfirmed") is not None:
-            if not dry_run:
-                input("Plug the network back in (and Wi-Fi on). Press Return.")
-            measured["replug"] = True
-            result["replug"] = "auto-answered (dry run)" if dry_run else "operator acknowledged"
+            if not pf:
+                if not dry_run:
+                    input("Plug the network back in (and Wi-Fi on). Press Return.")
+                measured["replug"] = True
+                result["replug"] = "auto-answered (dry run)" if dry_run else "operator acknowledged"
             result["replugCheck"] = network_poll(host, port, addresses)  # informational only
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dry-run", action="store_true", help="real app/engine/pin/TAKE/recovery; no unplug, never overall PASS")
+    parser.add_argument("--dry-run", action="store_true", help="real app/engine/pin/TAKE/recovery; fake firewall only, never overall PASS")
+    parser.add_argument("--offline-mode", choices=("pf", "cable"), default="pf")
+    parser.add_argument("--pf-test-tools", type=Path, help="non-root dry-run fake sudo/pfctl directory only")
+    parser.add_argument("--pf-test-watchdog-seconds", type=int, default=600, help=argparse.SUPPRESS)
     parser.add_argument("--check-paths", type=Path)
     parser.add_argument("--network-snapshot", nargs="?", const=DEFAULT_URL, metavar="URL",
                         help="read-only network signals and operator diagnosis; no app or prompts")
@@ -946,6 +1392,10 @@ def main():
     if args.check_paths:
         check_paths(args.check_paths)
         return 0
+    if (args.pf_test_tools is not None or args.pf_test_watchdog_seconds != 600) and not args.dry_run:
+        raise Failure("Firewall test overrides need --dry-run")
+    if args.pf_test_watchdog_seconds < 1 or args.pf_test_watchdog_seconds > 600:
+        raise Failure("Firewall undo timer must be between 1 and 600 seconds")
     check_paths(ROOT)
     url = os.environ.get("D064_URL", DEFAULT_URL)
     host, _ = validate_url(url)
@@ -964,34 +1414,42 @@ def main():
     if urllib.parse.urlsplit(url).query:
         deny.append(urllib.parse.urlsplit(url).query.encode())
     measured = {}
-    result = {"schemaVersion": 1, "dryRun": args.dry_run, "urlHost": host,
+    result = {"schemaVersion": 1, "dryRun": args.dry_run, "urlHost": host, "offlineMode": args.offline_mode,
               "setup": {"kit": (ROOT / "VERSION").read_text().strip(), "coLoad": common.co_load()},
               "offlineConfirmed": None, "limitations": ["NDI/physical unplug/mini timing unproven in dry run",
                   "CUE is first graphic load; TAKE is first play, not an uncued load"]}
-    app, api, engine_pid = None, None, None
+    app, api, engine_pid, pf = None, None, None, None
     print("D-064 results: " + str(out), flush=True)
     try:
-        with socket.socket() as sock:
-            sock.bind(("localhost", 0))
-            port = sock.getsockname()[1]
-        (data / "settings.json").write_text(json.dumps(settings(port)))
-        env = {k: v for k, v in os.environ.items() if not k.startswith("NOPLAYOUT_")}
-        env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(ROOT / "bin/noplayout-engine"),
-                   NOPLAYOUT_BIN=str(ROOT / "bin"), NOPLAYOUT_HOST_DIR=str(ROOT / "bin/host"),
-                   TMPDIR=str(raw))
-        # Ensure the kept owned log includes informational recovery/fetch events.
-        env.pop("RUST_LOG", None)
-        with (raw / "app.log").open("w") as log:
-            app = show_kit.launch_app([str(ROOT / "bin/noPlayout.app/Contents/MacOS/noplayout-app")], env, log)
-            api, engine_pid = discover(data, app)
-            deny.append(api.token.encode())
-            driver.RESULTS = raw
-            run_row(api, app, raw, out, url, host, args.dry_run, result, measured)
-            measured["execution"] = True
+        with contextlib.ExitStack() as scope:
+            if args.offline_mode == "pf":
+                pf = PfBlock(stamp, result, measured, dry_run=args.dry_run, tools=args.pf_test_tools,
+                             watchdog_seconds=args.pf_test_watchdog_seconds)
+                scope.enter_context(pf_guard(pf))
+                pf.authorize()
+            with socket.socket() as sock:
+                sock.bind(("localhost", 0))
+                port = sock.getsockname()[1]
+            (data / "settings.json").write_text(json.dumps(settings(port)))
+            env = {k: v for k, v in os.environ.items() if not k.startswith("NOPLAYOUT_")}
+            env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(ROOT / "bin/noplayout-engine"),
+                       NOPLAYOUT_BIN=str(ROOT / "bin"), NOPLAYOUT_HOST_DIR=str(ROOT / "bin/host"),
+                       TMPDIR=str(raw))
+            # Ensure the kept owned log includes informational recovery/fetch events.
+            env.pop("RUST_LOG", None)
+            with (raw / "app.log").open("w") as log:
+                app = show_kit.launch_app([str(ROOT / "bin/noPlayout.app/Contents/MacOS/noplayout-app")], env, log)
+                api, engine_pid = discover(data, app)
+                deny.append(api.token.encode())
+                driver.RESULTS = raw
+                run_row(api, app, raw, out, url, host, args.dry_run, result, measured, pf=pf)
+                measured["execution"] = True
     except (Exception, KeyboardInterrupt) as error:
         measured["execution"] = False
         result["failure"] = str(error) if isinstance(error, Failure) else "row interrupted or could not complete (" + type(error).__name__ + ")"
     finally:
+        if pf:
+            pf.cleanup()
         driver.stop_ndi_watch()
         try:
             if app:
@@ -1039,8 +1497,8 @@ if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--resolve-addresses":
         print(json.dumps(resolve_child(sys.argv[2], int(sys.argv[3]))))
         sys.exit(0)
-    if len(sys.argv) == 3 and sys.argv[1] == "--cached-tcp-probe":
-        print(json.dumps(tcp_probe_child(json.loads(sys.argv[2]))))
+    if len(sys.argv) == 2 and sys.argv[1] == "--cached-tcp-probe":
+        print(json.dumps(tcp_probe_child(json.load(sys.stdin))))
         sys.exit(0)
     handlers = {sig: signal.signal(sig, show_kit.interrupt_signal) for sig in (signal.SIGHUP, signal.SIGTERM)}
     try:
