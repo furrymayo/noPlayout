@@ -205,10 +205,12 @@ async fn variable_push_is_prompt_freeze_is_pending_and_update_now_sends_effectiv
     );
 }
 
-/// Wall-clock test: counts 10 Hz clock keys over 5.2 real seconds (±20%). Load limit of the
-/// debug lib suite (t_5bb39226, out of scope per Caleb 2026-12-14): validated clean up to 1-min
-/// load ~120 on the 16-CPU Studio; known to fail intermittently at ≥140 (~10× oversubscribed)
-/// with dropped, never wrong, clock keys. Don't widen the ±20% to hide that.
+/// Real-time test (5.2 s). The clock floor is judged per boundary the observed Updates passed
+/// (`assert_no_clock_boundary_skipped`), not against wall time: under CPU starvation the actor
+/// ticks later and legitimately sends fewer keys (t_5bb39226, option i approved by Caleb
+/// 2026-12-14). The gate's 50 ms cadence is pinned in controlled time by
+/// `shared_gate_sends_every_fifty_ms_of_actor_time`. The +20% upper bound, 49 ms gap and
+/// per-key value checks are unchanged. Don't reintroduce or widen a wall-time ±20% floor.
 #[tokio::test]
 async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
     use crate::playout::VariableViewData;
@@ -253,13 +255,20 @@ async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
         .iter()
         .filter(|a| a.params["data"].get("clock").is_some())
         .collect();
+    assert!(
+        clocks.len() >= MIN_CLOCK_KEYS,
+        "only {} clock keys in 5.2 s",
+        clocks.len()
+    );
     let span_us = clocks.last().unwrap().ts.utc_us - anchor;
     let ideal = span_us / 100_000;
+    // Upper bound only: starvation can never add clock keys. The floor is the boundary check.
     assert!(
-        (ideal * 8 / 10..=ideal * 12 / 10 + 1).contains(&(clocks.len() as i64)),
+        clocks.len() as i64 <= ideal * 12 / 10 + 1,
         "{} clock keys vs {ideal} ideal",
         clocks.len()
     );
+    let checked = assert_no_clock_boundary_skipped(&updates, "clock", anchor, value_ms);
     for action in &clocks {
         let value = i128::from(value_ms) * 1000 - i128::from(action.ts.utc_us - anchor);
         assert!(
@@ -273,11 +282,261 @@ async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
         );
     }
     println!(
-        "gate: {} Updates, {} clock keys / {ideal} ideal, minimum gap {} us",
+        "gate: {} Updates, {} clock keys / {ideal} wall ideal, {checked} post-boundary Updates checked, minimum gap {} us",
         updates.len(),
         clocks.len(),
         gaps.iter().min().unwrap()
     );
+}
+
+/// Non-vacuity floor for the gate tests: 5.2 s of a 10 Hz clock is 52 boundaries. Measured
+/// 33-40 at 1-min load 140-169 on 16 CPUs; a gate that stalls every send scores 0-1. This is
+/// a coarse liveness check with a finite wall-time assumption, not a cadence measurement:
+/// the gate's 50 ms cadence is pinned by the controlled-time test
+/// `shared_gate_sends_every_fifty_ms_of_actor_time`.
+pub(crate) const MIN_CLOCK_KEYS: usize = 10;
+
+/// The gate tests' clock-loss check, judged against the boundaries the observed Updates
+/// passed rather than wall time (t_0f21e604, option i).
+///
+/// Domain: one on-air instance of one item, a running down clock anchored once and not
+/// edited during the observation, and every Update sent by `link_tick` (no Update now or
+/// re-push). `link_tick` fires due clock boundaries before it sends, and the actor awaits
+/// the host bus (which stamps `ts`) before it can tick again. So once an Update was stamped
+/// at or after the boundary that ends the clock value the page last received, the actor's
+/// next tick is past that boundary and the next Update must carry the clock key. A
+/// clock-less one means score sends went out while an armed clock boundary was skipped or
+/// dropped. Zero is terminal: the clock clamps there and stops, so after the page received
+/// zero there is no further boundary and score-only Updates owe nothing.
+///
+/// A starved actor ticks later, which this check accepts. It does not measure cadence: a
+/// gate that sends every Update late but always with a fresh clock value passes it, so the
+/// gate interval has its own controlled-time test. Returns how many Updates were in the
+/// owing position (all checked); a healthy run can legitimately check 0.
+pub(crate) fn assert_no_clock_boundary_skipped(
+    updates: &[&crate::hostbus::wire::Action],
+    key: &str,
+    anchor_us: i64,
+    value_ms: i64,
+) -> usize {
+    use noplayout_datasource::clock::decimal_tenths;
+    let start_us = i128::from(value_ms) * 1000;
+    // A down clock shows k tenths (rounded up) until it reaches (k - 1) tenths. At zero it
+    // stops: no boundary follows.
+    let boundary_after = |tenths: i128| {
+        (tenths > 0).then(|| i128::from(anchor_us) + start_us - (tenths - 1) * 100_000)
+    };
+    let mut shown = (start_us + 99_999) / 100_000;
+    let mut previous: Option<i64> = None;
+    let mut checked = 0;
+    for update in updates {
+        let value = update.params["data"].get(key);
+        if let Some(prev) = previous
+            && let Some(boundary) = boundary_after(shown)
+            && i128::from(prev) >= boundary
+        {
+            checked += 1;
+            assert!(
+                value.is_some(),
+                "Update seq {} at {} us has no {key}, but the Update before it was stamped at \
+                 {prev} us, past the {}-tenths boundary at {boundary} us: a send skipped the clock",
+                update.seq,
+                update.ts.utc_us,
+                shown,
+            );
+        }
+        if let Some(value) = value {
+            let text = value.as_str().unwrap_or_default();
+            let tenths: i128 = text.replace('.', "").parse().unwrap_or(-1);
+            assert_eq!(decimal_tenths(tenths), text, "{key} isn't a tenths display");
+            shown = tenths;
+        }
+        previous = Some(update.ts.utc_us);
+    }
+    checked
+}
+
+/// Controlled-time cadence of the shared gate (t_b53d7229, review t_a4f76860). The gate runs
+/// on the actor's Tokio clock, which is paused here, so host load can't move this schedule:
+/// it only makes the run take longer. With a score press every 20 ms, keys are always waiting
+/// on the gate, so the actor must send exactly once per 50 ms of its own time. The real-time
+/// gate tests can't tell a slow gate from a starved actor; this one can. The 50 ms is written
+/// out, not read from `LINK_PUSH_MIN_INTERVAL`, so a changed constant fails here.
+#[tokio::test(start_paused = true)]
+async fn shared_gate_sends_every_fifty_ms_of_actor_time() {
+    use std::time::Duration;
+    let (rig, id) = linked_rig().await;
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    // Let the take's own sends and the gate behind them clear.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    rig.settle().await;
+    let updates = || {
+        rig.page("1")
+            .state()
+            .actions
+            .iter()
+            .filter(|a| a.method == Method::UpdateAction)
+            .count()
+    };
+    let before = updates();
+    let window = Duration::from_millis(2_000);
+    let began = tokio::time::Instant::now();
+    let mut presses: i64 = 0;
+    while began.elapsed() < window {
+        rig.handle.variable_add("score", 1).await.unwrap();
+        presses += 1;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // The last press (1,980 ms) waits for the 2,000 ms gate; give it time to leave.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    rig.settle().await;
+    let sent = updates() - before;
+    // Sends at 0, 50, ..., 2,000 ms of actor time.
+    let expected = 2_000 / 50 + 1;
+    assert_eq!(
+        sent, expected,
+        "{sent} Updates for {presses} presses in 2 s of actor time; a 50 ms gate sends {expected}"
+    );
+    assert_eq!(
+        rig.page("1").instance_on(1).unwrap().data["score"],
+        presses,
+        "the last send carries the last press"
+    );
+    println!("controlled gate: {sent} Updates for {presses} presses in 2 s of actor time");
+}
+
+/// Zero is terminal (t_b53d7229, review t_a4f76860): a down clock that reaches zero stops,
+/// sends no further clock key, and later score-only Updates owe none. Real product path; the
+/// waits only bound a hang. The two final presses come well after zero + 100 ms, where the
+/// boundary check used to invent one more boundary and demand a clock key.
+#[tokio::test]
+async fn clock_stopped_at_zero_owes_no_more_clock_keys() {
+    use crate::playout::VariableViewData;
+    use std::time::{Duration, Instant};
+    let (rig, id) = linked_rig().await;
+    rig.handle
+        .variable_set("clock", json!({"ms": 300}))
+        .await
+        .unwrap();
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    let clock = rig.handle.variable_start("clock").await.unwrap();
+    let VariableViewData::Clock {
+        value_ms,
+        anchor_server_us: Some(anchor),
+        ..
+    } = clock.data
+    else {
+        panic!("clock anchor")
+    };
+    assert_eq!(value_ms, 300);
+    let mut presses: i64 = 0;
+    let began = Instant::now();
+    while rig.page("1").instance_on(1).unwrap().data["clock"] != "0.0" {
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "the clock never reached zero"
+        );
+        rig.handle.variable_add("score", 1).await.unwrap();
+        presses += 1;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    for _ in 0..2 {
+        rig.handle.variable_add("score", 1).await.unwrap();
+        presses += 1;
+        let waited = Instant::now();
+        while rig.page("1").instance_on(1).unwrap().data["score"] != presses {
+            assert!(
+                waited.elapsed() < Duration::from_secs(30),
+                "score {presses} never arrived"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    rig.settle().await;
+    let actions = rig.page("1").state().actions.clone();
+    let updates: Vec<_> = actions
+        .iter()
+        .filter(|a| a.method == Method::UpdateAction)
+        .collect();
+    let zero = updates
+        .iter()
+        .position(|a| a.params["data"]["clock"] == "0.0")
+        .expect("zero was sent");
+    let after = &updates[zero + 1..];
+    assert!(
+        after
+            .iter()
+            .all(|a| a.params["data"].get("clock").is_none()),
+        "a stopped clock sent another key"
+    );
+    assert!(after.len() >= 2, "only {} Updates after zero", after.len());
+    assert!(
+        after.last().unwrap().ts.utc_us - updates[zero].ts.utc_us >= 150_000,
+        "the last Update should be well past zero"
+    );
+    let checked = assert_no_clock_boundary_skipped(&updates, "clock", anchor, value_ms);
+    println!(
+        "zero: {} Updates, {} after zero, {checked} checked",
+        updates.len(),
+        after.len()
+    );
+}
+
+/// The boundary check on synthetic traces: it owes the clock after a passed boundary, the
+/// step down to zero included, and owes nothing once zero was sent.
+#[test]
+fn boundary_check_owes_the_clock_after_a_passed_boundary_and_nothing_after_zero() {
+    use crate::hostbus::wire::Action;
+    use crate::time::{Mono, Ts};
+    let action = |seq: u64, us: i64, data: serde_json::Value| Action {
+        seq,
+        revision: seq,
+        ts: Ts {
+            utc_us: us,
+            mono: Mono {
+                run: "synthetic".into(),
+                us: us as u64,
+            },
+            slot: None,
+        },
+        instance_id: "synthetic".into(),
+        generation: 1,
+        method: Method::UpdateAction,
+        params: json!({ "data": data }),
+    };
+    let check = |updates: &[&Action]| {
+        std::panic::catch_unwind(|| assert_no_clock_boundary_skipped(updates, "clock", 0, 30_000))
+    };
+    // A 30 s clock anchored at 0 shows "30.0" until 100,000 us.
+    let first = action(1, 100_000, json!({"clock": "30.0"}));
+    let score = action(2, 150_000, json!({"score": 1}));
+    assert!(check(&[&first, &score]).is_err(), "skipped 30.0 -> 29.9");
+    let next = action(2, 150_000, json!({"clock": "29.9"}));
+    assert_eq!(check(&[&first, &next]).unwrap(), 1);
+    let early = action(1, 99_999, json!({"clock": "30.0"}));
+    assert_eq!(check(&[&early, &score]).unwrap(), 0, "before the boundary");
+    // "0.1" shows until 30,000,000 us; the step to zero is owed like any other.
+    let tenth = action(1, 30_000_000, json!({"clock": "0.1"}));
+    let late = action(2, 30_050_000, json!({"score": 1}));
+    assert!(check(&[&tenth, &late]).is_err(), "skipped 0.1 -> 0.0");
+    // Zero is terminal: score-only Updates long after it owe nothing.
+    let zero = action(1, 30_000_000, json!({"clock": "0.0"}));
+    let later: Vec<_> = [30_200_000, 30_300_000, 60_000_000]
+        .into_iter()
+        .zip(2..)
+        .map(|(us, seq)| action(seq, us, json!({"score": 1})))
+        .collect();
+    let mut trace = vec![&zero];
+    trace.extend(&later);
+    assert_eq!(check(&trace).unwrap(), 0);
 }
 
 #[tokio::test]

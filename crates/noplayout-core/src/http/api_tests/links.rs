@@ -1,5 +1,6 @@
 //! Actual linked-field HTTP routes; real actor, sockets, shipped preset and manifest.
 use super::rig::*;
+use crate::playout::tests::links as playout_links;
 use crate::playout::tests::links::preset;
 use crate::playout::tests::rig::{MapGraphics, Rig, RigOptions, hash};
 use serde_json::{Value, json};
@@ -428,10 +429,11 @@ async fn basketball_api_off_air_take_live_latency_and_frozen_pending() {
     assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["homeScore"], 6);
 }
 
-/// Wall-clock test: counts 10 Hz `gameClock` keys over real time (±20%). Load limit of the
-/// debug lib suite (t_5bb39226, out of scope per Caleb 2026-12-14): validated clean up to 1-min
-/// load ~120 on the 16-CPU Studio; known to fail intermittently at ≥140 (~10× oversubscribed).
-/// Don't widen the ±20% to hide that.
+/// Real-time test (5.2 s). The `gameClock` floor is the per-boundary check shared with the
+/// playout gate test (`assert_no_clock_boundary_skipped`), not a wall-time count (t_5bb39226,
+/// option i approved by Caleb 2026-12-14); the 50 ms cadence is pinned in controlled time by
+/// `shared_gate_sends_every_fifty_ms_of_actor_time`. Don't reintroduce or widen a wall-time
+/// ±20% floor.
 #[tokio::test(flavor = "multi_thread")]
 async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() {
     use crate::hostbus::wire::Method;
@@ -487,12 +489,21 @@ async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() 
         .iter()
         .filter(|a| a.params["data"].get("gameClock").is_some())
         .collect();
-    let ideal = (clocks.last().unwrap().ts.utc_us - anchor) / 100_000;
     assert!(
-        (ideal * 8 / 10..=ideal * 12 / 10 + 1).contains(&(clocks.len() as i64)),
+        clocks.len() >= playout_links::MIN_CLOCK_KEYS,
+        "only {} clock keys in 5.2 s",
+        clocks.len()
+    );
+    let ideal = (clocks.last().unwrap().ts.utc_us - anchor) / 100_000;
+    // Upper bound only: starvation can never add clock keys. The floor is the boundary check
+    // shared with the playout gate test (t_0f21e604).
+    assert!(
+        clocks.len() as i64 <= ideal * 12 / 10 + 1,
         "{} clock keys / {ideal} ideal",
         clocks.len()
     );
+    let checked =
+        playout_links::assert_no_clock_boundary_skipped(&updates, "gameClock", anchor, value_ms);
     for action in &clocks {
         let value = i128::from(value_ms) * 1000 - i128::from(action.ts.utc_us - anchor);
         assert!(
@@ -506,7 +517,7 @@ async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() 
         );
     }
     println!(
-        "preset HTTP gate: {} Updates, {} clock keys / {ideal} ideal, minimum gap {} us",
+        "preset HTTP gate: {} Updates, {} clock keys / {ideal} wall ideal, {checked} post-boundary Updates checked, minimum gap {} us",
         updates.len(),
         clocks.len(),
         gaps.iter().min().unwrap()
