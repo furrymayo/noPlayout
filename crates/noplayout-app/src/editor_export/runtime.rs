@@ -40,20 +40,20 @@ static APP_RUNNING: AtomicBool = AtomicBool::new(false);
 pub(crate) fn app_running(value: bool) {
     APP_RUNNING.store(value, Ordering::Release);
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn is_app_running() -> bool {
     APP_RUNNING.load(Ordering::Acquire)
 }
 pub(crate) fn folder_export_supported() -> bool {
-    cfg!(target_os = "macos")
+    cfg!(any(target_os = "macos", target_os = "windows"))
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub(crate) struct ParentStatus {
     pub running: bool,
     pub present: bool,
     pub live: bool,
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub(crate) fn validate_parent(status: ParentStatus) -> Result<(), ExportError> {
     if status.running && status.present && status.live {
         Ok(())
@@ -61,7 +61,7 @@ pub(crate) fn validate_parent(status: ParentStatus) -> Result<(), ExportError> {
         Err(ExportError::new("pickerParent"))
     }
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub(crate) fn with_parent<P, R>(
     obtain: impl FnOnce() -> Result<P, ExportError>,
     open: impl FnOnce(P) -> R,
@@ -263,8 +263,24 @@ fn log_line(operation: &str, event: &str, code: Option<&str>, home: Option<&Path
 pub(crate) fn log_result(operation: &str, result: &Result<ExportOutcome, ExportError>) {
     match result {
         Ok(ExportOutcome::Cancelled) => log(operation, "cancelled", None),
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        Ok(ExportOutcome::Dismissed) => log(operation, "dismissed", None),
         Ok(ExportOutcome::Written) => log(operation, "finished", None),
-        Err(error) => log(operation, "failed", Some(error.code)),
+        Err(error) => {
+            let cause = match error.stage {
+                Some(stage) => format!(
+                    "{} stage={} code={}",
+                    error.code,
+                    stage,
+                    error
+                        .platform_code
+                        .map(|code| format!("0x{:08X}", code as u32))
+                        .unwrap_or_else(|| "none".into())
+                ),
+                None => error.code.into(),
+            };
+            log(operation, "failed", Some(&cause));
+        }
     }
 }
 
@@ -655,7 +671,10 @@ mod tests {
     }
     #[test]
     fn platform_gate_and_size_budget_are_explicit() {
-        assert_eq!(folder_export_supported(), cfg!(target_os = "macos"));
+        assert_eq!(
+            folder_export_supported(),
+            cfg!(any(target_os = "macos", target_os = "windows"))
+        );
         assert_eq!(write_budget(0), Duration::from_secs(60));
         assert_eq!(write_budget(8 * 1024 * 1024), Duration::from_secs(61));
         assert_eq!(write_budget(8 * 1024 * 1024 + 1), Duration::from_secs(62));

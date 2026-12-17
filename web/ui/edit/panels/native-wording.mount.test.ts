@@ -10,16 +10,22 @@ import Library from './LibraryPane.svelte';
 const instances:ReturnType<typeof mount>[]=[];
 afterEach(async()=>{for(const instance of instances.splice(0))await unmount(instance);document.body.innerHTML='';});
 const browserHint='Only available in the noPlayout desktop app.';
-const macHint='Saving straight to a folder is available on macOS only. On this computer, use Zip.';
+
+const controlledHint='Saving straight to a folder is available on macOS and Windows. On this computer, use Zip.';
 const revealFailed="Your file browser couldn't show this graphic's files. Try again.";
+it('§13 applies design-final picker causes and removes obsolete macOS-only copy',()=>{
+ expect(nativeErrorMessage('pickerUnavailable')).toBe("The folder picker couldn't open on the Edit window. Make sure Edit is showing and has no other dialog open, then try again.");
+ expect(nativeErrorMessage('pickerFailed')).toBe("The folder picker didn't work this time. Nothing was saved. Try exporting again, or turn on Zip.");
+ expect('nativeMacOnly' in W).toBe(false);
+});
 const native=(folderExportAvailable:boolean):NativeEditorService=>({available:true,folderExportAvailable,reveal:vi.fn(async()=>({ok:true as const,value:undefined})),materialize:vi.fn(async()=>({ok:true as const,value:undefined}))});
 it.each(['browser','desktop','mac']as const)('N1 renders only the correct native availability hint for %s',platform=>{
  instances.push(mount(Transfer,{target:document.body,props:{service:{}as EditorService,selection:{elementIds:[],documentId:'graphic'},issues:[],onLibraryChange:vi.fn(),onSelectionChange:vi.fn(),exportContext:{dirty:false,revision:1},native:platform==='browser'?undefined:native(platform==='mac')}}));flushSync();
  (document.querySelector('[data-testid="u2-export-open"]')as HTMLButtonElement).click();flushSync();
- const dialog=document.querySelector('[data-testid="u2-export-dialog"]')!;expect(dialog).not.toBeNull();expect(dialog.textContent?.includes(browserHint)).toBe(platform==='browser');expect(dialog.textContent?.includes(macHint)).toBe(platform==='desktop');
+ const dialog=document.querySelector('[data-testid="u2-export-dialog"]')!;expect(dialog).not.toBeNull();expect(dialog.textContent?.includes(browserHint)).toBe(platform==='browser');expect(dialog.textContent?.includes(controlledHint)).toBe(platform==='desktop');
  expect((dialog.querySelector('[data-testid="u2-export-folder"]')as HTMLButtonElement).disabled).toBe(platform!=='mac');
 });
-it('N1 maps the native unsupported code to macOS-only advice',()=>{expect(nativeErrorMessage('unsupported')).toBe(macHint);});
+it('D16 maps unsupported to design-final macOS/Windows platform advice',()=>{expect(nativeErrorMessage('unsupported')).toBe(controlledHint);});
 it('N2 unknown Reveal failure uses Reveal wording rather than folder-export wording',async()=>{
  const bridge=native(false);bridge.reveal=vi.fn(async()=>({ok:false as const,error:{type:'about:blank',status:503,title:'private fixture',nativeCode:'new-unknown-code'}}));
  const service={libraryLocation:async()=>({ok:true,value:{resourceId:`library-${'a'.repeat(64)}`}})}as unknown as EditorService;
@@ -46,7 +52,7 @@ it('§10 native copy matches Usopp and keeps abandonment separate from still-fin
   nativeUnavailable:"Saving to a folder isn't working right now. Try exporting again.",
   nativeName:"This file name can't be used, or the package is over the size limit. Try a different file name and export again.",
   nativeArchive:"The package couldn't be unpacked into a folder. Nothing was saved. Try exporting again, or turn on Zip.",
-  nativeNeeded:browserHint,nativeMacOnly:macHint,
+  nativeNeeded:browserHint,nativeFolderPlatforms:controlledHint,
   nativeRevealTitle:"Couldn't show file location",nativeRevealMissing:"This graphic's files couldn't be found in the library.",
   nativeRevealSpawn:"Your file browser couldn't be opened. Try again.",nativeRevealFailed:revealFailed,nativeRevealTimeout:"Your file browser didn't respond. Try again.",
  });

@@ -143,7 +143,7 @@
   <Modal title={W.exportTitle} testId="u2-export-dialog" onClose={close}>
     <label>{W.fileName}<input data-testid="u2-export-name" bind:value={fileName} disabled={busy} maxlength="120" /></label>
     <fieldset class="formats"><legend>{W.saveAs}</legend><label class="row"><input data-testid="u2-export-zip" type="radio" name="export-format" checked={zip} disabled={busy} onchange={()=>zip=true} />{W.zipFile}</label><label class="row"><input data-testid="u2-export-folder" type="radio" name="export-format" checked={!zip} disabled={!native?.folderExportAvailable||busy} onchange={()=>zip=false} />{W.folder}</label></fieldset>
-    {#if native?.available&&!native.folderExportAvailable}<p class="technical">{W.nativeMacOnly}</p>{:else if !native?.available}<p class="technical">{W.nativeNeeded}</p>{/if}
+    {#if native?.available&&!native.folderExportAvailable}<p class="technical">{W.nativeFolderPlatforms}</p>{:else if !native?.available}<p class="technical">{W.nativeNeeded}</p>{/if}
     {#if !eligible}<p role="status">{W.saveFirst}</p>{/if}
     {#if job}<ul class="checks" data-testid="u2-export-checklist">{#each Object.entries(W.checklist) as [key,label](key)}{@const status=job.checklist[key as keyof typeof job.checklist]}{@const accepted=fallback&&key==='fontEmbedding'}<li data-testid={`u2-check-${key}`} class:warning={status==='warning'||accepted} class:failure={status==='fail'&&!accepted}>{accepted?'▲':status==='pass'?'✓':status==='warning'?'⚠':status==='fail'?'!':'◌'} {label} · {accepted?W.fallbackAccepted:status==='pass'?W.passed:status==='warning'?W.warning:status==='fail'?W.failedCheck:W.pending}</li>{/each}</ul>
       {#each job.issues as issue,i(i)}<p class="warning">{issue.reason}</p>{/each}

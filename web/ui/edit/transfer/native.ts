@@ -8,19 +8,19 @@ import type {EditorResult} from '../../../shared/editor-ui';
 import type {NativeEditorService} from '../panels/interfaces';
 
 export function nativeErrorMessage(code:unknown,fallback:string=W.nativeUnavailable):string{
-  const messages={busy:W.nativeBusy,finishing:W.nativeFinishing,pickerParent:W.nativeParent,download:W.nativeFetch,fetchTimeout:W.nativeFetchTimeout,write:W.nativeWrite,timeout:W.nativeTimeout,unavailable:W.nativeUnavailable,unsupported:W.nativeMacOnly,name:W.nativeName,archive:W.nativeArchive,revealMissing:W.nativeRevealMissing,revealSpawn:W.nativeRevealSpawn,revealFailed:W.nativeRevealFailed,revealTimeout:W.nativeRevealTimeout};
+  const messages={busy:W.nativeBusy,finishing:W.nativeFinishing,pickerParent:W.nativeParent,pickerUnavailable:W.nativePickerUnavailable,pickerFailed:W.nativePickerFailed,download:W.nativeFetch,fetchTimeout:W.nativeFetchTimeout,write:W.nativeWrite,timeout:W.nativeTimeout,unavailable:W.nativeUnavailable,unsupported:W.nativeFolderPlatforms,name:W.nativeName,archive:W.nativeArchive,revealMissing:W.nativeRevealMissing,revealSpawn:W.nativeRevealSpawn,revealFailed:W.nativeRevealFailed,revealTimeout:W.nativeRevealTimeout};
   return typeof code==='string'&&Object.hasOwn(messages,code)?messages[code as keyof typeof messages]:fallback;
 }
 function failure(nativeCode:unknown,nativeTarget?:string):EditorResult<void>{const detail=nativeErrorMessage(nativeCode);return{ok:false,error:{type:'about:blank',title:detail,status:503,kind:'failed',nativeCode,nativeTarget}};}
 const cancelled=():EditorResult<void>=>({ok:false,error:{type:'about:blank',title:W.failed,status:499,kind:'failed',cancelled:true}});
-const codeOf=(error:unknown)=>{const code=typeof error==='object'&&error!==null&&'code'in error?error.code:undefined;return typeof code==='string'&&/^(busy|finishing|pickerParent|download|fetchTimeout|write|timeout|unavailable|unsupported|name|archive|revealMissing|revealSpawn|revealFailed|revealTimeout|exists)$/.test(code)?code:undefined;};
+const codeOf=(error:unknown)=>{const code=typeof error==='object'&&error!==null&&'code'in error?error.code:undefined;return typeof code==='string'&&/^(busy|finishing|pickerParent|pickerUnavailable|pickerFailed|download|fetchTimeout|write|timeout|unavailable|unsupported|name|archive|revealMissing|revealSpawn|revealFailed|revealTimeout|exists)$/.test(code)?code:undefined;};
 interface Phase {requestId:string;phase:'choosing'|'writing';budgetMs:number}
 
 export function createNativeEditorService():NativeEditorService|undefined{
   if(!inTauri())return undefined;
   return{
     available:true,
-    folderExportAvailable:/^Mac/.test(navigator.platform),
+    folderExportAvailable:/^(Mac|Win)/.test(navigator.platform),
     async reveal({resourceId},signal){
       if(signal.aborted)return cancelled();
       // E2's opaque local resource key, never a JS-supplied path.
@@ -33,7 +33,7 @@ export function createNativeEditorService():NativeEditorService|undefined{
     },
     async materialize({artifactId,fileName,zip,byteLength},signal,onPhase){
       if(signal.aborted)return cancelled();
-      if(!/^Mac/.test(navigator.platform))return failure('unsupported');
+      if(!/^(Mac|Win)/.test(navigator.platform))return failure('unsupported');
       const requestId=freshId('native');let timer:ReturnType<typeof setTimeout>|undefined,unlisten:(()=>void)|undefined,finished=false;
       let endWatchdog!:(error:unknown)=>void;
       const watchdog=new Promise<never>((_,reject)=>{endWatchdog=reject;});
@@ -57,7 +57,7 @@ export function createNativeEditorService():NativeEditorService|undefined{
         unlisten=await Promise.race([registration,watchdog]);
         clearTimeout(timer);
         const outcome=await Promise.race([invoke<unknown>('export_to_folder',{artifactId,fileName,zip,byteLength,requestId}),watchdog]);
-        if(signal.aborted||outcome==='cancelled')return cancelled();
+        if(signal.aborted||outcome==='cancelled'||outcome==='dismissed')return cancelled();
         return outcome==='written'?{ok:true,value:undefined}:failure('unavailable');
       }catch(error){
         const expected=zip?`${fileName}.zip`:fileName;

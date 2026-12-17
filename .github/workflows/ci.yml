@@ -143,6 +143,13 @@ jobs:
       - name: test
         run: cargo test --locked --workspace
 
+      # D16: excluded vendor crate has its own pristine published dev-dependency lock.
+      # On Windows this includes the real owner-window/500ms-dismiss test; no ignore
+      # or continue-on-error escape if the hosted runner cannot show/dismiss it.
+      - name: Controlled folder picker (vendored rfd, D16)
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        run: cargo test --locked --manifest-path third_party/rfd-0.17.2/Cargo.toml -p rfd -- --nocapture
+
       - name: build --release
         run: cargo build --locked --workspace --release
 
