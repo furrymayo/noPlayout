@@ -1,0 +1,161 @@
+# M6-Mac artifacts only (PLAN §7 task 6, ADR 0197). No publication or public signing.
+name: release
+
+on:
+  push:
+    tags: ['m6-mac', 'v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'crates/xtask/**'
+      - 'packaging/**'
+      - 'crates/noplayout-app/**'
+      - 'crates/noplayout-renderer/**'
+      - 'docs/install/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'web/**'
+      - '**/package-lock.json'
+      - '**/Cargo.lock'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CEF_CACHE_VERSION: '156.7.0+156.0.31'
+  CARGO_DENY_VERSION: '0.22.1'
+  CARGO_DENY_SHA256: '13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d'
+  OSV_SCANNER_VERSION: '2.7.1'
+  OSV_SCANNER_SHA256: 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8'
+
+jobs:
+  dmg:
+    name: macos-arm64-dmg
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require Apple Silicon
+        run: test "$(uname -m)" = arm64
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: aarch64-apple-darwin
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: CEF cache
+        id: cef-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/cef
+          key: cef-${{ runner.os }}-${{ runner.arch }}-${{ env.CEF_CACHE_VERSION }}
+      - name: Export CEF (cache miss)
+        if: steps.cef-cache.outputs.cache-hit != 'true'
+        run: |
+          # ADR 0078: rust-cache can restore empty CEF directories.
+          rm -rf target/cef
+          cargo xtask cef
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build ad-hoc-signed arm64 disk image
+        run: cargo xtask dmg --release
+      # Public signing/notarization remains off; insertion points: docs/install/macos-signing.md.
+      - name: Verify mounted application and write SHA-256
+        run: |
+          shopt -s nullglob
+          images=(target/release/noPlayout-*-arm64.dmg)
+          test "${#images[@]}" -eq 1
+          image="${images[0]}"
+          mountpoint="$RUNNER_TEMP/noplayout-dmg-mount"
+          mkdir -p "$mountpoint"
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" "$image"
+          test -d "$mountpoint/noPlayout.app"
+          codesign --verify --deep --strict --verbose=2 "$mountpoint/noPlayout.app"
+          (
+            cd target/release
+            shasum -a 256 "${image##*/}" > "${image##*/}.sha256"
+            shasum -a 256 -c "${image##*/}.sha256"
+          )
+      - name: Upload DMG and checksum (not a GitHub Release)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noPlayout-macos-arm64-${{ github.sha }}
+          path: |
+            target/release/noPlayout-*-arm64.dmg
+            target/release/noPlayout-*-arm64.dmg.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  osv-scanner:
+    name: osv-scanner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install osv-scanner ${{ env.OSV_SCANNER_VERSION }} (checksum-verified)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64" -o osv-scanner
+          echo "${OSV_SCANNER_SHA256}  osv-scanner" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          install -m 755 osv-scanner "$HOME/.local/bin/osv-scanner"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/osv-scanner" --version
+      - name: Scan every discovered lockfile (Cargo.lock and web/package-lock.json included)
+        run: |
+          # Lockfile findings are not reachability proofs. Do not suppress uncalled findings.
+          # No source build scripts or call analysis run in this supply-chain job.
+          osv-scanner scan source --recursive --all-vulns --no-call-analysis=go --no-call-analysis=rust \
+            --format=json --output-file=osv-results.json .
+      - name: Retain OSV report on failure too
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: osv-results-${{ github.sha }}
+          path: osv-results.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  deny:
+    name: release-cargo-deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (rust-toolchain.toml; cargo-deny runs cargo metadata)
+        run: rustup toolchain install
+      - name: Install cargo-deny ${{ env.CARGO_DENY_VERSION }} (checksum-verified)
+        run: |
+          f="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${f}.tar.gz"
+          echo "${CARGO_DENY_SHA256}  ${f}.tar.gz" | sha256sum -c -
+          tar xzf "${f}.tar.gz"
+          mkdir -p "$HOME/.local/bin"
+          mv "${f}/cargo-deny" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: cargo deny check
+        run: cargo deny --locked check
