@@ -64,6 +64,39 @@ pub fn host_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os(ENV_HOST_DIR) {
         return Some(PathBuf::from(dir));
     }
-    let dir = std::env::current_exe().ok()?.parent()?.join("host");
+    let exe = std::env::current_exe().ok()?;
+    let dir = host_in(exe.parent()?);
     dir.join("renderer.html").is_file().then_some(dir)
+}
+
+fn host_in(dir: &std::path::Path) -> PathBuf {
+    if cfg!(target_os = "macos")
+        && dir.file_name().is_some_and(|n| n == "MacOS")
+        && let Some(contents) = dir.parent().filter(|p| p.ends_with("Contents"))
+    {
+        return contents.join("Resources/host");
+    }
+    dir.join("host")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bundle_host_is_in_resources_dev_host_stays_next_to_engine() {
+        assert_eq!(
+            host_in(std::path::Path::new(
+                "relocated/noPlayout.app/Contents/MacOS"
+            )),
+            if cfg!(target_os = "macos") {
+                PathBuf::from("relocated/noPlayout.app/Contents/Resources/host")
+            } else {
+                PathBuf::from("relocated/noPlayout.app/Contents/MacOS/host")
+            }
+        );
+        assert_eq!(
+            host_in(std::path::Path::new("bin")),
+            PathBuf::from("bin/host")
+        );
+    }
 }
