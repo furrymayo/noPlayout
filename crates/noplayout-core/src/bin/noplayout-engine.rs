@@ -380,6 +380,9 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         graphics: Arc::new(LibraryGraphics::new(library.clone())),
         health: health.clone(),
         options: PlayoutOptions::from(&settings.snapshot().document.ui),
+        // ADR 0177 §4: the guarded image fetcher, once per engine.
+        fetcher: Arc::new(noplayout_core::media::fetch::Fetcher::new()),
+        lan_image_hosts: settings.snapshot().document.media.lan_image_hosts.clone(),
     })
     .await;
     // `/api/v1`, `/ograf/v1`, `/ws/events` and the RossTalk listener serve from here on
@@ -469,6 +472,8 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
                         }
                         note_listener(&health, &mut last_listener_failure);
                         playout.set_options(PlayoutOptions::from(&snapshot.document.ui)).await;
+                        // ADR 0177 §5: approving a LAN image host fetches its links.
+                        playout.set_lan_image_hosts(snapshot.document.media.lan_image_hosts.clone()).await;
                         if let Ok(mut p) = private_policy.write() {
                             *p = snapshot.document.server.clone();
                         }

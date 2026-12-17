@@ -9,6 +9,14 @@ import { settings as W } from '../wording/settings.ts';
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
+/** D64-39/41: stage removal in the document; the ordinary launch-token PUT applies it. */
+export function removeImageHost(doc: Settings, host: string): Settings {
+  return { ...doc, media: { ...doc.media, lanImageHosts: (doc.media?.lanImageHosts ?? []).filter(h => h !== host) } };
+}
+export function removedImageHosts(base: Settings | null, draft: Settings): string[] {
+  return (base?.media?.lanImageHosts ?? []).filter(h => !draft.media?.lanImageHosts.includes(h));
+}
+
 /**
  * JSON pointers of the leaves that differ between `base` and `draft`. Arrays of primitives
  * (hotkey chords) compare whole; the channels array compares by index so a pointer matches
@@ -48,8 +56,19 @@ export function rebaseDraft(fresh: Settings, base: Settings, draft: Settings): S
   for (const key of Object.keys(draft) as (keyof Settings)[]) {
     if (key === 'channels') continue;
     for (const path of changedPaths(base[key], draft[key], `/${key}`)) {
+      if (path === '/media/lanImageHosts') continue;
       setAt(out as unknown as Record<string, unknown>, path, getAt(draft as unknown as Record<string, unknown>, path));
     }
+  }
+  // Approvals are a set of devices, not an ordered replacement list. Keep approvals
+  // made elsewhere while applying just this draft's additions/removals after a 409.
+  const beforeHosts = base.media?.lanImageHosts ?? [];
+  const draftHosts = draft.media?.lanImageHosts ?? [];
+  if (JSON.stringify(beforeHosts) !== JSON.stringify(draftHosts)) {
+    const removed = new Set(beforeHosts.filter(h => !draftHosts.includes(h)));
+    const added = draftHosts.filter(h => !beforeHosts.includes(h));
+    const kept = (fresh.media?.lanImageHosts ?? []).filter(h => !removed.has(h));
+    out.media = { ...out.media, lanImageHosts: [...new Set([...kept, ...added])] };
   }
   const baseById = new Map(base.channels.map((c) => [c.id, c]));
   const draftById = new Map(draft.channels.map((c) => [c.id, c]));

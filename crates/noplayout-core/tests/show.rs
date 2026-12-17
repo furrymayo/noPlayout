@@ -30,7 +30,7 @@ fn validation_collects_all_semantic_errors_and_load_refuses_them() {
         collapsed: false,
     };
     show.groups = vec![group.clone(), group.clone()];
-    show.schema_version = 3;
+    show.schema_version = 4;
     show.id = Uuid::nil();
     let mut other = (*show.items[0]).clone();
     other.target = Target {
@@ -176,23 +176,26 @@ fn document_round_trip_preserves_opaque_values_and_missing_key_targets() {
     let show = Show::from_json(&value.to_string()).unwrap();
     assert!(show.validate().is_empty());
     let mut expected = value;
-    expected["schemaVersion"] = json!(2);
+    expected["schemaVersion"] = json!(3);
     expected["variables"] = json!([]);
+    expected["mediaPins"] = json!({});
     expected["items"][0]["links"] = json!({});
     expected["items"][0]["hiddenActions"] = json!([]);
     assert_eq!(serde_json::to_value(&show).unwrap(), expected);
-    assert_eq!(Show::new("Empty").schema_version, 2);
+    assert_eq!(Show::new("Empty").schema_version, 3);
 }
 
-/// The historical byte fixture stays untouched; only S1's explicit migration fields differ.
+/// The historical byte fixture stays untouched; only S1's and D-064's explicit migration
+/// fields differ.
 #[test]
-fn golden_v1_file_migrates_and_v2_bytes_are_stable() {
+fn golden_v1_file_migrates_and_v3_bytes_are_stable() {
     let golden = include_str!("show_golden_v1.json");
     let show = Show::from_json(golden).unwrap();
     assert!(show.validate().is_empty());
     let mut expected: Value = serde_json::from_str(golden).unwrap();
-    expected["schemaVersion"] = json!(2);
+    expected["schemaVersion"] = json!(3);
     expected["variables"] = json!([]);
+    expected["mediaPins"] = json!({});
     for item in expected["items"].as_array_mut().unwrap() {
         item["links"] = json!({});
         item["hiddenActions"] = json!([]);

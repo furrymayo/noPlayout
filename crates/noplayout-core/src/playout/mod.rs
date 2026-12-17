@@ -11,7 +11,7 @@
 //! snapshot), `restore` (the cold-start offer), `actor` (the state machine).
 
 mod actor;
-mod effective;
+pub mod effective;
 mod error;
 mod events;
 mod files;
@@ -20,6 +20,10 @@ mod restore;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use actor::media_runtime::{
+    MEDIA_FETCH_DEBOUNCE, MediaCopy, MediaDelivery, MediaEntry, MediaFieldUse, MediaList,
+    MediaPrevious, MediaRefreshOutcome, MediaState, MediaSummary, MediaTrigger, OnAirHold,
+};
 pub use actor::variables::{
     UnlinkedField, VariableAdded, VariableChanged, VariableDeleted, VariableView, VariableViewData,
     VariablesEvent, VariablesResponse,
@@ -97,6 +101,10 @@ pub struct Config {
     pub graphics: Arc<dyn GraphicSource>,
     pub health: HealthState,
     pub options: PlayoutOptions,
+    /// The guarded image fetcher (ADR 0177 §4); tests inject one with a test resolver.
+    pub fetcher: Arc<crate::media::fetch::Fetcher>,
+    /// The settings list `media.lanImageHosts` at start (§5.1).
+    pub lan_image_hosts: Vec<String>,
 }
 
 /// Which item an op acts on (decision 7).
@@ -492,6 +500,30 @@ impl PlayoutHandle {
     pub async fn graphic_in_use(&self, graphic_id: &str) -> Result<bool, PlayoutError> {
         self.ask(|r| Msg::GraphicInUse(graphic_id.to_owned(), r))
             .await
+    }
+
+    // ---- pinned-link images (ADR 0177 §8) ----
+
+    /// Every linked image of the open show with its state, pin and last error category.
+    pub async fn media_list(&self) -> Result<MediaList, PlayoutError> {
+        self.ask(Msg::MediaList).await
+    }
+    /// "Refresh from link" (`Some(url)`) or "Check all links" (`None`): unconditional fetches
+    /// of links already in the show; never a URL that is not (§4.8).
+    pub async fn media_refresh(
+        &self,
+        url: Option<String>,
+    ) -> Result<MediaRefreshOutcome, PlayoutError> {
+        self.ask(|r| Msg::MediaRefresh(url, r)).await
+    }
+    /// "Use previous image": swap a pin's `previous` and current copy (§2.3).
+    pub async fn media_use_previous(&self, url: &str) -> Result<MediaEntry, PlayoutError> {
+        self.ask(|r| Msg::MediaUsePrevious(url.to_owned(), r)).await
+    }
+    /// The settings list `media.lanImageHosts` (§5): approving a host clears its
+    /// `lanNotApproved` links and fetches them.
+    pub async fn set_lan_image_hosts(&self, hosts: Vec<String>) {
+        let _ = self.tx.send(Msg::SetLanImageHosts(hosts)).await;
     }
 
     // ---- restore (decision 5) ----

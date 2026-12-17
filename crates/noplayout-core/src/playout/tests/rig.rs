@@ -363,6 +363,10 @@ pub struct RigOptions {
     pub graphics: Option<Arc<MapGraphics>>,
     /// A real library for the bus (recovery metadata for loads and seeds).
     pub library: Option<crate::library::Library>,
+    /// The image fetcher (ADR 0177); the default resolves nothing, so no test touches the
+    /// network by accident.
+    pub fetcher: Option<Arc<crate::media::fetch::Fetcher>>,
+    pub lan_image_hosts: Vec<String>,
 }
 
 /// A filesystem whose `sync_file` on paths matching `hold` blocks until released: a slow or
@@ -452,8 +456,18 @@ impl Default for RigOptions {
             },
             graphics: None,
             library: None,
+            fetcher: None,
+            lan_image_hosts: vec![],
         }
     }
+}
+
+/// A fetcher whose resolver answers nothing: every link is "unreachable", never the network.
+pub fn offline_fetcher() -> Arc<crate::media::fetch::Fetcher> {
+    Arc::new(crate::media::fetch::Fetcher::for_test(
+        Arc::new(crate::media::testing::MapLookup::default()),
+        None,
+    ))
 }
 
 pub fn temp_dir(tag: &str) -> PathBuf {
@@ -490,6 +504,8 @@ impl Rig {
             graphics: graphics.clone(),
             health: health.clone(),
             options: opts.options,
+            fetcher: opts.fetcher.unwrap_or_else(offline_fetcher),
+            lan_image_hosts: opts.lan_image_hosts,
         })
         .await;
         Self {

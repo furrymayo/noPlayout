@@ -10,6 +10,8 @@
   import { openDialog, toast } from '../lib/ui.svelte.ts';
   import { shell as W } from '../wording/shell.ts';
   import { sortShows } from './shows.ts';
+  import { checkAllWebImages, webImageCount } from '../lib/media.svelte.ts';
+  import { mediaW as MW } from '../wording/media.ts';
 
   let open = $state(false);
   let shows = $state<ShowSummary[]>([]);
@@ -178,6 +180,7 @@
       {#if shellActions.renumber}
         <button type="button" role="menuitem" onclick={renumber}>{W.SHOW_MENU_RENUMBER}</button>
       {/if}
+      <button type="button" role="menuitem" disabled={webImageCount() === 0} title={webImageCount() === 0 ? MW.NO_IMAGES : undefined} onclick={() => { open = false; void checkAllWebImages(); }}>{MW.CHECK_ALL}</button>
     </div>
   {/if}
 </div>

@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub const SCHEMA_VERSION: u32 = 2;
+/// Schema 3 (ADR 0177 §2.1): `mediaPins` after `variables`. A v1 or v2 file gets the newer
+/// fields added on open; a newer file is refused with [`NEWER_SHOW`].
+pub const SCHEMA_VERSION: u32 = 3;
 pub const NEWER_SHOW: &str =
     "This show was saved by a newer noPlayout. Update noPlayout to open it.";
 pub const MAX_TAKE_ID: u16 = 9999;
@@ -25,8 +27,74 @@ pub struct Show {
     pub data_sources: Vec<Value>,
     pub take_id_keys: Vec<TakeIdKey>,
     pub variables: Vec<Variable>,
+    /// Web-linked images pinned to a content-hashed local copy (ADR 0177 §2), keyed by the
+    /// link's WHATWG serialization and shared by every item that uses the URL. Owned by the
+    /// media service, outside the edit journal like `onAir` (§2.3).
+    pub media_pins: BTreeMap<String, MediaPin>,
     /// Opaque restore data owned by the playout service, not the edit journal.
     pub on_air: Option<Map<String, Value>>,
+}
+
+/// One pinned link (ADR 0177 §2.1). The bytes live in the engine's store under `sha256`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaPin {
+    pub sha256: String,
+    pub media_type: crate::media::MediaType,
+    pub bytes: u64,
+    /// `0` when the document does not say (an SVG without a size).
+    pub width: u32,
+    pub height: u32,
+    /// UTC milliseconds of the fetch that produced these bytes.
+    pub fetched_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+    /// The pin this one replaced, one level deep, for "Use previous image" (§2.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<PreviousPin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviousPin {
+    pub sha256: String,
+    pub media_type: crate::media::MediaType,
+    pub bytes: u64,
+    pub width: u32,
+    pub height: u32,
+    pub fetched_at: i64,
+}
+
+impl MediaPin {
+    /// The copy this pin would fall back to: itself, trimmed to the `previous` shape.
+    pub fn as_previous(&self) -> PreviousPin {
+        PreviousPin {
+            sha256: self.sha256.clone(),
+            media_type: self.media_type,
+            bytes: self.bytes,
+            width: self.width,
+            height: self.height,
+            fetched_at: self.fetched_at,
+        }
+    }
+    /// "Use previous image" (§2.3): the previous copy becomes current and the current one
+    /// becomes previous, so the action is reversible the same way. `None` without a previous.
+    pub fn swapped(&self) -> Option<MediaPin> {
+        let previous = self.previous.as_ref()?;
+        Some(MediaPin {
+            sha256: previous.sha256.clone(),
+            media_type: previous.media_type,
+            bytes: previous.bytes,
+            width: previous.width,
+            height: previous.height,
+            fetched_at: previous.fetched_at,
+            etag: None,
+            last_modified: None,
+            previous: Some(self.as_previous()),
+        })
+    }
 }
 
 /// `Vec<Arc<RundownItem>>` on the wire is the same array of items as before.
@@ -122,6 +190,7 @@ impl Show {
             data_sources: vec![],
             take_id_keys: vec![],
             variables: vec![],
+            media_pins: BTreeMap::new(),
             on_air: None,
         }
     }
@@ -143,9 +212,9 @@ impl Show {
                 message: NEWER_SHOW.into(),
             }]);
         }
-        if root.get("schemaVersion").and_then(Value::as_u64) == Some(1) {
+        let version = root.get("schemaVersion").and_then(Value::as_u64);
+        if version == Some(1) {
             // Add only v2 fields. Malformed v1 fields and unknown fields still fail preflight.
-            root["schemaVersion"] = Value::from(SCHEMA_VERSION);
             if let Some(object) = root.as_object_mut() {
                 object
                     .entry("variables")
@@ -162,6 +231,15 @@ impl Show {
                             .or_insert_with(|| Value::Array(vec![]));
                     }
                 }
+            }
+        }
+        if matches!(version, Some(1 | 2)) {
+            // v2 → v3 (ADR 0177 §2.2, the ADR 0171 pattern): add only `mediaPins`.
+            root["schemaVersion"] = Value::from(SCHEMA_VERSION);
+            if let Some(object) = root.as_object_mut() {
+                object
+                    .entry("mediaPins")
+                    .or_insert_with(|| Value::Object(Map::new()));
             }
         }
         let mut errors = vec![];
@@ -321,6 +399,29 @@ impl Show {
                 );
             }
         }
+        for (url, pin) in &self.media_pins {
+            let p = format!("mediaPins.{url}");
+            if crate::media::link_key(url).as_deref() != Some(url.as_str()) {
+                error(p.clone(), "Use the http or https link as the pin key.");
+            }
+            if !crate::media::is_sha256_hex(&pin.sha256) {
+                error(format!("{p}.sha256"), "Expected a lowercase hex SHA-256.");
+            }
+            if pin.bytes == 0 {
+                error(format!("{p}.bytes"), "A pinned image has bytes.");
+            }
+            if let Some(previous) = &pin.previous {
+                if !crate::media::is_sha256_hex(&previous.sha256) {
+                    error(
+                        format!("{p}.previous.sha256"),
+                        "Expected a lowercase hex SHA-256.",
+                    );
+                }
+                if previous.bytes == 0 {
+                    error(format!("{p}.previous.bytes"), "A pinned image has bytes.");
+                }
+            }
+        }
         for e in validate_variables(&self.variables) {
             if let noplayout_datasource::VariableError::Invalid { field, message } = e {
                 errors.push(ValidationError {
@@ -358,6 +459,7 @@ enum Shape {
     NullableId,
     Variables,
     Links,
+    Pins,
 }
 
 /// Structural preflight supplies field paths without a new dependency. The opaque fields
@@ -374,6 +476,7 @@ fn check_shape(value: &Value, path: &str, shape: Shape, errors: &mut Vec<Validat
             ("dataSources", OpaqueArray),
             ("takeIdKeys", Key),
             ("variables", Variables),
+            ("mediaPins", Pins),
             ("onAir", NullableObject),
         ],
         Group => &[("id", UuidString), ("name", String), ("collapsed", Bool)],
@@ -473,6 +576,21 @@ fn check_shape(value: &Value, path: &str, shape: Shape, errors: &mut Vec<Validat
                             errors.push(ValidationError {
                                 path: join(path, key),
                                 message: "Use a variable id and a known link format.".into(),
+                            });
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            Pins => {
+                if let Some(object) = value.as_object() {
+                    for (key, entry) in object {
+                        if serde_json::from_value::<MediaPin>(entry.clone()).is_err() {
+                            errors.push(ValidationError {
+                                path: join(path, key),
+                                message: "Invalid pinned image structure.".into(),
                             });
                         }
                     }

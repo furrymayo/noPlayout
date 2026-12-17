@@ -737,6 +737,7 @@ fn no_other_item_data_builder() {
         ("variables", include_str!("../variables.rs")),
         ("link_runtime", include_str!("../link_runtime.rs")),
         ("link_edits", include_str!("../link_edits.rs")),
+        ("media_runtime", include_str!("../media_runtime.rs")),
         ("graphics", include_str!("../graphics.rs")),
         ("restore", include_str!("../restore.rs")),
         ("mod", include_str!("../mod.rs")),
@@ -755,8 +756,11 @@ fn no_other_item_data_builder() {
             }
             // discard_pending: typed document revert, not an OGraf send.
             // typed_fields/edit_input: atomic data-edit ingress, never OGraf builders.
+            // linked_images: the pin-reference scan for a graphic missing from the library
+            // (ADR 0177 §2.4), never a value sent to OGraf.
             if (file == "actor" && name == "discard_pending")
                 || (file == "link_edits" && ["typed_fields", "edit_input"].contains(&name))
+                || (file == "media_runtime" && name == "linked_images")
             {
                 assert!(!compact.contains("Command::Load") && !compact.contains("Command::Update"));
                 continue;

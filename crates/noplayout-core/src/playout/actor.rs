@@ -9,9 +9,11 @@
 mod link_edits;
 #[path = "link_runtime.rs"]
 mod link_runtime;
+#[path = "media_runtime.rs"]
+pub(super) mod media_runtime;
 #[path = "variables.rs"]
 pub(super) mod variables;
-use super::effective::effective_data;
+use super::effective::{NoMedia, effective_data};
 use super::error::{ErrorKind, FieldError, PlayoutError, wording};
 use super::events::*;
 use super::files::{ShowFiles, ShowSummary};
@@ -20,7 +22,7 @@ use super::restore::RestoreOffer;
 use super::{ActionTarget, ChannelGate, Config, CueOverride, Direction, PlayoutOptions, Selector};
 use crate::health::{
     PlayoutAutosaveHealth, PlayoutHealth, PlayoutInstanceHealth, PlayoutShowHealth,
-    RefusedShowFile, UnknownTakeId,
+    PlayoutWarningTone, RefusedShowFile, UnknownTakeId,
 };
 use crate::hostbus::onair::{self, OnAirLog, RestoredInstance};
 use crate::hostbus::state::{
@@ -30,6 +32,7 @@ use crate::hostbus::state::{
 use crate::hostbus::wire::PageResult;
 use crate::hostbus::{BusError, HostBus};
 use crate::show::{Change, ChangeKind, Edit, GraphicRef, Rundown, RundownItem, Show};
+use media_runtime::{FetchKind, FetchResult, MediaEntry, MediaList, MediaRefreshOutcome};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
@@ -229,6 +232,12 @@ pub(super) enum Msg {
         reply: Reply<Vec<ActionOutcome>>,
     },
     GraphicInUse(String, Reply<bool>),
+    /// Pinned-link images (ADR 0177 §8).
+    MediaList(Reply<MediaList>),
+    MediaRefresh(Option<String>, Reply<MediaRefreshOutcome>),
+    MediaUsePrevious(String, Reply<MediaEntry>),
+    /// The settings list `media.lanImageHosts` changed (§5).
+    SetLanImageHosts(Vec<String>),
     RestoreOffer(Reply<Option<RestoreOffer>>),
     Restore(bool, Reply<RestoreOutcome>),
     Snapshot(Reply<PlayoutSnapshot>),
@@ -257,6 +266,13 @@ pub(super) enum Msg {
         revision: u64,
         result: Result<(), String>,
     },
+    /// A media fetch task finished (ADR 0177 §4.6: fetches run off the actor).
+    MediaDone {
+        url: String,
+        kind: FetchKind,
+        ticket: u64,
+        result: FetchResult,
+    },
 }
 
 /// A channel's preload (the host-bus cue slot, ADR 0015) as the engine remembers it.
@@ -282,6 +298,10 @@ struct Origin {
     graphic: Arc<ResolvedGraphic>,
     /// What the on-air graphic holds: data at load merged with every update sent since.
     data: Map<String, Value>,
+    /// Per image key, the typed URL the instance went on with (ADR 0177 §3.3): while it is
+    /// unchanged, every send to this instance keeps `data[key]` as it is, so a pin that
+    /// arrives, changes or is refused later only reaches the next CUE/TAKE.
+    images: BTreeMap<String, String>,
     /// A `playAction` was dispatched: until its result commits the instance is at step 0.
     played: bool,
 }
@@ -326,6 +346,7 @@ pub(super) struct Actor {
     time: crate::time::TimeSource,
     variables: noplayout_datasource::VariableStore,
     links: link_runtime::Runtime,
+    media: media_runtime::Runtime,
     show_id: Uuid,
     log: Option<OnAirLog>,
     /// The journal writer thread of the open show; joined by the engine at shutdown.
@@ -383,6 +404,7 @@ impl Actor {
             time: cfg.time,
             variables: noplayout_datasource::VariableStore::default(),
             links: link_runtime::Runtime::default(),
+            media: media_runtime::Runtime::new(cfg.fs, &cfg.data, cfg.fetcher, cfg.lan_image_hosts),
             show_id,
             log: None,
             log_thread: None,
@@ -491,7 +513,10 @@ impl Actor {
         for (_, at) in self.live.values() {
             d = min_opt(d, Some(*at));
         }
-        min_opt(min_opt(d, self.variable_deadline()), self.link_deadline())
+        min_opt(
+            min_opt(min_opt(d, self.variable_deadline()), self.link_deadline()),
+            self.media.deadline(),
+        )
     }
 
     async fn tick(&mut self) {
@@ -520,6 +545,7 @@ impl Actor {
             }
         }
         self.link_tick().await;
+        self.media_tick();
     }
 
     // ---- the mirror (ADR 0123 §13) ----
@@ -741,29 +767,31 @@ impl Actor {
                     )
                 });
                 let mut warnings: Vec<String> = warning.into_iter().collect();
+                let mut tone = PlayoutWarningTone::Warn;
                 if let Some(origin) = self.origin(ch, &i.instance_id)
                     && let Some((id, ..)) = origin.item
-                    && let Some(item) = self.show.document().items.iter().find(|item| item.id == id)
+                    && let Some(effective) = self.media.definitions.get(&id)
                 {
                     warnings.extend(
-                        effective_data(
-                            item,
-                            &self.variables,
-                            self.time.now().utc_us,
-                            &origin.graphic.fields,
-                        )
-                        .warnings
-                        .into_iter()
-                        .map(|w| w.message(origin.data.get(&w.field_key), &origin.graphic.fields)),
+                        effective.warnings.iter().map(|w| {
+                            w.message(origin.data.get(&w.field_key), &origin.graphic.fields)
+                        }),
                     );
+                    // Media warnings after link warnings (ADR 0177 §8).
+                    let (media_warnings, media_tone) =
+                        self.media_instance_warnings(origin, effective);
+                    warnings.extend(media_warnings);
+                    tone = media_tone;
                 }
                 let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
+                let warning_tone = warning.as_ref().map(|_| tone);
                 instances.push(PlayoutInstanceHealth {
                     channel: ch.clone(),
                     layer: i.layer,
                     name,
                     journal_len: i.journal_len,
                     warning,
+                    warning_tone,
                 });
             }
         }
@@ -772,6 +800,9 @@ impl Actor {
                 id: self.show_id.to_string(),
                 name: self.show.document().name.clone(),
             }),
+            media_not_saved: self.media_not_saved(),
+            media_total: self.media.total,
+            media_blanked: self.media.blanked,
             autosave: PlayoutAutosaveHealth {
                 state: match autosave.state {
                     AutosaveState::Saved => "saved".into(),
@@ -1182,6 +1213,22 @@ impl Actor {
                         .any(|o| o.graphic.version_hash == id || o.graphic.manifest_url == id);
                 let _ = reply.send(Ok(in_use));
             }
+            Msg::MediaList(reply) => {
+                let _ = reply.send(Ok(self.media_list()));
+            }
+            Msg::MediaRefresh(url, reply) => {
+                let _ = reply.send(self.media_refresh(url));
+            }
+            Msg::MediaUsePrevious(url, reply) => {
+                let _ = reply.send(self.media_use_previous(url).await);
+            }
+            Msg::SetLanImageHosts(hosts) => self.set_lan_hosts(hosts),
+            Msg::MediaDone {
+                url,
+                kind,
+                ticket,
+                result,
+            } => self.media_done(url, kind, ticket, result),
             Msg::RestoreOffer(reply) => {
                 let _ = reply.send(Ok(self.restore.as_ref().map(|(o, _)| o.clone())));
             }
@@ -1192,6 +1239,8 @@ impl Actor {
                 let _ = reply.send(Ok(self.snapshot()));
             }
             Msg::SaveNow(reply) => {
+                // An explicit save acknowledges the "changed at open" notes (ADR 0177 §8).
+                self.media.note_explicit_save();
                 self.save_now();
                 let _ = reply.send(Ok(self.autosave_status()));
             }
@@ -1591,12 +1640,14 @@ impl Actor {
         })
     }
 
+    /// Load with the one builder's result: its data goes to the page, its image URLs into the
+    /// instance's `Origin` (ADR 0177 §3.3).
     async fn load(
         &mut self,
         channel: &str,
         layer: u32,
         graphic: Arc<ResolvedGraphic>,
-        data: Map<String, Value>,
+        effective: super::effective::Effective,
         cued: bool,
         item: Option<&RundownItem>,
     ) -> Result<ActionOutcome, PlayoutError> {
@@ -1611,7 +1662,7 @@ impl Actor {
                 Command::Load {
                     layer,
                     graphic_url: graphic.manifest_url.clone(),
-                    data: Some(Value::Object(data.clone())),
+                    data: Some(Value::Object(effective.data.clone())),
                     cued,
                 },
                 origin,
@@ -1623,7 +1674,8 @@ impl Actor {
             Origin {
                 item: item.map(|i| (i.id, i.take_id, i.name.clone())),
                 graphic,
-                data,
+                data: effective.data,
+                images: effective.image_urls,
                 played: false,
             },
         );
@@ -1659,6 +1711,32 @@ impl Actor {
             }
         }
         Ok(outcome)
+    }
+
+    /// After a send to an existing instance: image keys that went out now hold their new typed
+    /// URL (a changed link is an operator edit, sent like any typed live edit; ADR 0177 §3.3).
+    fn note_sent_images(
+        &mut self,
+        channel: &str,
+        instance_id: &str,
+        sent: &[String],
+        image_urls: &BTreeMap<String, String>,
+    ) {
+        if let Some(o) = self
+            .origins
+            .get_mut(&(channel.to_owned(), instance_id.to_owned()))
+        {
+            for key in sent {
+                match image_urls.get(key) {
+                    Some(url) => {
+                        o.images.insert(key.clone(), url.clone());
+                    }
+                    None => {
+                        o.images.remove(key);
+                    }
+                }
+            }
+        }
     }
 
     // ---- cue / take (decisions 6–8) ----
@@ -1736,19 +1814,20 @@ impl Actor {
             )
             .await?;
         }
-        let data = effective_data(
+        let effective = effective_data(
             &item,
             &self.variables,
             self.time.now().utc_us,
             &graphic.fields,
-        )
-        .data;
+            &self.media_view(),
+        );
+        let data = effective.data.clone();
         let load = self
             .load(
                 &channel,
                 layer,
                 graphic.clone(),
-                data.clone(),
+                effective,
                 true,
                 Some(&item),
             )
@@ -1830,13 +1909,16 @@ impl Actor {
                     .cue_slot(&channel)
                     .is_some_and(|s| s.instance_id == c.instance_id && s.phase != Phase::LoadFailed)
         });
-        let data = effective_data(
+        // CUE, fresh TAKE and the stale-preload refresh build from current pins (ADR 0177
+        // §3.4); only an on-air instance holds its value (§3.3).
+        let effective = effective_data(
             &item,
             &self.variables,
             self.time.now().utc_us,
             &graphic.fields,
-        )
-        .data;
+            &self.media_view(),
+        );
+        let data = effective.data.clone();
         let from_preload = preload.is_some();
         match preload {
             Some(c) => {
@@ -1858,6 +1940,7 @@ impl Actor {
                         .get_mut(&(channel.clone(), outcome.dispatched.instance_id.clone()))
                     {
                         o.data = data.clone();
+                        o.images = effective.image_urls.clone();
                     }
                 }
             }
@@ -1866,7 +1949,7 @@ impl Actor {
                     &channel,
                     layer,
                     graphic.clone(),
-                    data.clone(),
+                    effective,
                     true,
                     Some(&item),
                 )
@@ -2287,8 +2370,16 @@ impl Actor {
             Some(Value::Object(m)) => m,
             _ => Map::new(),
         };
+        // Caller-supplied OGraf `instance_load` data is not item data (ADR 0174): no links, no
+        // image substitution, nothing held.
+        let effective = super::effective::Effective {
+            data,
+            warnings: vec![],
+            media_warnings: vec![],
+            image_urls: BTreeMap::new(),
+        };
         let outcome = self
-            .load(channel, layer, graphic, data, false, None)
+            .load(channel, layer, graphic, effective, false, None)
             .await?;
         self.record_take(channel.to_owned(), outcome.dispatched.instance_id.clone());
         Ok(outcome)
@@ -2400,13 +2491,29 @@ impl Actor {
             if let (Ok(old_graphic), Ok(new_graphic)) =
                 (self.graphic(&old.graphic), self.graphic(&new.graphic))
             {
-                let before = effective_data(old, &self.variables, now, &old_graphic.fields).data;
-                let after = effective_data(&new, &self.variables, now, &new_graphic.fields);
+                let before = effective_data(
+                    old,
+                    &self.variables,
+                    now,
+                    &old_graphic.fields,
+                    &self.media_view(),
+                );
+                let after = effective_data(
+                    &new,
+                    &self.variables,
+                    now,
+                    &new_graphic.fields,
+                    &self.media_view(),
+                );
                 let keys = before
+                    .data
                     .keys()
                     .chain(after.data.keys())
                     .filter(|k| !after.refuses(k))
-                    .filter(|k| before.get(*k) != after.data.get(*k))
+                    .filter(|k| {
+                        before.data.get(*k) != after.data.get(*k)
+                            || before.image_urls.get(*k) != after.image_urls.get(*k)
+                    })
                     .cloned()
                     .collect();
                 if old.links != new.links {
@@ -2416,6 +2523,8 @@ impl Actor {
                 }
             }
         }
+        // ADR 0177 §6.1: new links in image fields are fetched after the 1 s debounce.
+        self.media_after_change(change);
     }
 
     /// Data changed on `item`: live update (debounced) when on air with Live updates on; pending
@@ -2457,16 +2566,29 @@ impl Actor {
             &self.variables,
             self.time.now().utc_us,
             &graphic.fields,
+            &self.media_view(),
         );
         let mut out = vec![];
         for (ch, inst) in self.on_air_of(item) {
             if self.channel_checks(&ch).is_err() {
                 continue;
             }
-            let held = self.origin(&ch, &inst.instance_id);
-            let data: Map<String, Value> = keys
+            let candidates: Vec<String> = keys
                 .iter()
                 .filter(|key| !effective.refuses(key))
+                .cloned()
+                .collect();
+            let held = self.origin(&ch, &inst.instance_id);
+            let data: Map<String, Value> = candidates
+                .iter()
+                .filter(|key| {
+                    // Never swap on air (ADR 0177 §3.3): an image key whose typed URL is the
+                    // one the instance went on with keeps the instance's held value.
+                    !effective
+                        .image_urls
+                        .get(*key)
+                        .is_some_and(|url| held.is_some_and(|o| o.images.get(*key) == Some(url)))
+                })
                 .filter_map(|key| {
                     let value = effective.data.get(key).cloned().unwrap_or(Value::Null);
                     (held.and_then(|o| o.data.get(key)).unwrap_or(&Value::Null) != &value)
@@ -2481,6 +2603,8 @@ impl Actor {
                 // Record each successful dispatch even if a later channel refuses.
                 self.note_link_send(item);
             }
+            // An identical value is already held: advance its URL identity too (§3.3).
+            self.note_sent_images(&ch, &inst.instance_id, &candidates, &effective.image_urls);
         }
         if !out.is_empty() {
             self.emit(
@@ -2607,20 +2731,29 @@ impl Actor {
         let Some(keys) = self.pending.remove(&item) else {
             return Err(PlayoutError::conflict(wording::NO_PENDING_CHANGES));
         };
-        let on_air = self
+        let (on_air, images) = self
             .on_air_of(item)
             .into_iter()
             .next()
-            .and_then(|(ch, v)| self.origin(&ch, &v.instance_id).map(|o| o.data.clone()))
+            .and_then(|(ch, v)| {
+                self.origin(&ch, &v.instance_id)
+                    .map(|o| (o.data.clone(), o.images.clone()))
+            })
             .unwrap_or_default();
         let mut data = current.data.clone();
         for k in &keys {
             if current.links.contains_key(k) {
                 continue;
             }
-            match on_air.get(k) {
+            // An image key reverts to the typed URL the instance went on with, never to the
+            // substituted `/media/…` path (ADR 0177 §3).
+            match images
+                .get(k)
+                .map(|url| Value::String(url.clone()))
+                .or_else(|| on_air.get(k).cloned())
+            {
                 Some(v) => {
-                    data.insert(k.clone(), v.clone());
+                    data.insert(k.clone(), v);
                 }
                 None => {
                     data.remove(k);
@@ -2772,6 +2905,7 @@ impl Actor {
         self.pending.clear();
         self.live.clear();
         self.links = link_runtime::Runtime::default();
+        self.media.reset();
         self.autosave = Autosave::default();
         if at_start {
             self.offer_from(live);
@@ -2806,6 +2940,8 @@ impl Actor {
         let info = serde_json::to_value(self.show_info()).unwrap_or(Value::Null);
         self.emit(EventKind::Show, json!({"opened": info}));
         self.emit_variables();
+        // ADR 0177 §6.2: verify every pin, fetch the unpinned links, revalidate quietly.
+        self.media_open_pass();
         self.publish_health();
         Ok(())
     }
@@ -2841,6 +2977,7 @@ impl Actor {
         self.autosave.dirty = false;
         self.autosave.next_token += 1;
         let token = self.autosave.next_token;
+        self.prune_media_pins();
         let bytes = ShowFiles::encode(self.show.document());
         let (show_id, revision) = (self.show_id, self.show.revision());
         let files = self.files.clone();
@@ -2928,6 +3065,7 @@ impl Actor {
             self.autosave.retry_at = None;
             return;
         }
+        self.prune_media_pins();
         let bytes = ShowFiles::encode(self.show.document());
         let files = self.files.clone();
         let id = self.show_id;
@@ -3074,6 +3212,24 @@ impl Actor {
                             }
                         }
                     }
+                    // The journal holds the data as dispatched; the typed URLs the instance
+                    // went on with are taken as the item's current ones, so a restored
+                    // instance never swaps either (ADR 0177 §3.3, §3.5).
+                    let images = i
+                        .origin
+                        .as_ref()
+                        .and_then(|o| self.item(o.item_id).ok())
+                        .map(|item| {
+                            effective_data(
+                                &item,
+                                &self.variables,
+                                self.time.now().utc_us,
+                                &graphic.fields,
+                                &NoMedia,
+                            )
+                            .image_urls
+                        })
+                        .unwrap_or_default();
                     self.origins.insert(
                         (channel.clone(), i.instance_id.clone()),
                         Origin {
@@ -3083,6 +3239,7 @@ impl Actor {
                                 .map(|o| (o.item_id, o.take_id, o.name.clone())),
                             graphic,
                             data,
+                            images,
                             played: i
                                 .journal
                                 .iter()
@@ -3178,6 +3335,11 @@ async fn clear_all_reports_a_bus_removed_after_the_layers_mirror_was_read() {
             graphics: Arc::new(MapGraphics::default()),
             health: rig.health.clone(),
             options: PlayoutOptions::default(),
+            fetcher: Arc::new(crate::media::fetch::Fetcher::for_test(
+                Arc::new(crate::media::testing::MapLookup::default()),
+                None,
+            )),
+            lan_image_hosts: vec![],
         },
         tx,
         events,

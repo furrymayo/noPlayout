@@ -4,6 +4,8 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+#[path = "media_wording.rs"]
+pub mod approved_media;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,6 +201,9 @@ pub mod wording {
         }
         s
     }
+
+    /// Approved web-image wording (D64-01…67), with a single engine reason table.
+    pub use super::approved_media as media;
 }
 
 #[cfg(test)]

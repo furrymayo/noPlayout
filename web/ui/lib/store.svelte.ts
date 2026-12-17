@@ -4,6 +4,7 @@
 // derived from the UI's own requests; a frame older than the last applied one is dropped.
 
 import { variables } from './variables.svelte.ts';
+import { mediaAirIdentity, mediaSummary, mediaVariableChange } from './media.ts';
 import { channelLabel } from '../wording/errors.ts';
 import { clearHeldStatus, heldStatusFrame } from './transport-status.svelte.ts';
 import type {
@@ -12,6 +13,8 @@ import type {
   EngineMode,
   EventFrame,
   HealthView,
+  MediaList,
+  MediaSummary,
   PlayoutOp,
   PlayoutSnapshot,
   RestoreEvent,
@@ -53,6 +56,11 @@ export interface Store {
   playout: PlayoutSnapshot | null;
   document: Show | null;
   health: HealthView | null;
+  media: MediaList | null;
+  /** Monotonic invalidation within a process: an older HTTP answer cannot overwrite a Media event. */
+  mediaRevision: number;
+  mediaSummary: MediaSummary | null;
+  mediaBanner: MediaSummary | null;
   settings: SettingsSlice;
   link: LinkState;
   engine: EngineSlice;
@@ -72,6 +80,10 @@ export function initialStore(): Store {
     playout: null,
     document: null,
     health: null,
+    media: null,
+    mediaRevision: 0,
+    mediaSummary: null,
+    mediaBanner: null,
     settings: { document: null, rev: null, status: null },
     link: 'connecting',
     engine: {
@@ -110,6 +122,8 @@ export interface FrameHooks {
   playoutStale: () => void;
   /** `GET /settings`: the store committed `rev`. */
   settingsChanged: (rev: number) => void;
+  /** Coalesced GET /rundown/media; payload is present for per-image completion events. */
+  mediaChanged?: (payload?: unknown) => void;
 }
 
 export const noHooks: FrameHooks = {
@@ -132,6 +146,9 @@ export function resetEpoch(epoch: string | null, s: Store = store): void {
 export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: Store = store): FrameOutcome {
   if (!Number.isSafeInteger(frame.rev) || frame.rev < 0 || !frame.epoch) return 'dropped';
   if (frame.epoch !== s.epoch) resetEpoch(frame.epoch, s);
+  const mediaVariablesChanged = s === store &&
+    (frame.kind === 'variableChanged' || frame.kind === 'variableDeleted' || frame.kind === 'variables') &&
+    mediaVariableChange(frame, variables.byId);
   if (s === store) variables.frame(frame);
   // Heartbeats check process identity only; they never consume state or raise a floor.
   if (frame.kind === 'heartbeat') return 'applied';
@@ -146,6 +163,8 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
   switch (frame.kind) {
     case 'snapshot': {
       replacePlayout(frame.payload as PlayoutSnapshot, s);
+      s.mediaRevision += 1;
+      hooks.mediaChanged?.();
       if (!s.document || s.document.id !== s.playout?.show.id || s.documentRevision !== s.playout?.show.revision)
         hooks.rundownStale();
       break;
@@ -155,8 +174,11 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
       const e = frame.payload as { channels: PlayoutSnapshot['channels'] };
       if (frame.rev > s.revisions.channels) {
         s.revisions.channels = frame.rev;
-        if (s.playout) s.playout.channels = e.channels;
-        else hooks.playoutStale();
+        if (s.playout) {
+          const mediaChanged = mediaAirIdentity(s.playout.channels) !== mediaAirIdentity(e.channels);
+          s.playout.channels = e.channels;
+          if (mediaChanged) { s.mediaRevision += 1; hooks.mediaChanged?.(); }
+        } else hooks.playoutStale();
       }
       break;
     }
@@ -173,7 +195,16 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
       break;
     case 'show':
       applyShowEvent(frame.payload as ShowEvent, hooks, s);
+      s.mediaRevision += 1;
+      hooks.mediaChanged?.();
       break;
+    case 'media': {
+      s.mediaRevision += 1;
+      const summary = mediaSummary(frame.payload);
+      if (summary) s.mediaSummary = summary;
+      hooks.mediaChanged?.(frame.payload);
+      break;
+    }
     case 'restore': {
       const e = frame.payload as RestoreEvent;
       if (s.playout && fresh('restore')) {
@@ -188,7 +219,8 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
     case 'variableChanged':
     case 'variableDeleted':
     case 'variables':
-      break; // The variable slice consumes these at this same subscription point.
+      if (mediaVariablesChanged) { s.mediaRevision += 1; hooks.mediaChanged?.(); }
+      break; // The variable slice consumes these at the same subscription point.
     case 'health':
       s.health = frame.payload as HealthView;
       break;
@@ -199,6 +231,8 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
         if (s === store) heldStatusFrame(s.generation);
         s.settings.status = e.status;
         if (e.rev !== s.settings.rev) hooks.settingsChanged(e.rev);
+        s.mediaRevision += 1;
+        hooks.mediaChanged?.();
       }
       break;
     }
@@ -232,6 +266,9 @@ function applyPlayoutOp(op: PlayoutOp, hooks: FrameHooks, s: Store): void {
 function applyShowEvent(e: ShowEvent, hooks: FrameHooks, s: Store): void {
   if (!e || typeof e !== 'object') return;
   if ('opened' in e) {
+    s.media = null;
+    s.mediaSummary = null;
+    s.mediaBanner = null;
     if (s.playout) s.playout.show = e.opened;
     s.document = null;
     s.documentRevision = null;
@@ -304,6 +341,7 @@ export function applyChange(change: Change, hooks: FrameHooks = noHooks, s: Stor
 export function replacePlayout(snapshot: PlayoutSnapshot, s: Store = store): boolean {
   if (snapshot.rev < s.wanted.playout || snapshot.rev < s.revisions.snapshot) return false;
   const old = s.playout;
+  if (old && old.show.id !== snapshot.show.id) { s.media = null; s.mediaSummary = null; s.mediaBanner = null; s.mediaRevision += 1; }
   const next = { ...snapshot };
   if (old) {
     for (const slice of ['channels', 'tally', 'pending', 'restore', 'autosave'] as const) {

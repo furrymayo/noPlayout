@@ -2,6 +2,10 @@
   // The banner slot under the top bar (UI.md §2.6 items 2–3, §4.1 rows 7–8; ADR 0131):
   // settings rejected, written by a newer noPlayout, settings not fully applied; the migrated
   // toast fires once from here too. All derived from `store.settings.status`.
+  import { onMount } from 'svelte';
+  import { checkAllWebImages, startMediaNotices } from '../../lib/media.svelte.ts';
+  import { summaryBanner } from '../../lib/media.ts';
+  import { mediaW as MW } from '../../wording/media.ts';
   import { ApiError, call } from '../../lib/api.ts';
   import { copyText, revealPath } from '../../lib/app.ts';
   import { store } from '../../lib/store.svelte.ts';
@@ -12,6 +16,8 @@
   import { navigate } from '../router.ts';
   import { bannersFor } from './banners.ts';
 
+  let { showMedia = true }: { showMedia?: boolean } = $props();
+  onMount(startMediaNotices);
   let dismissedRejected = $state(false);
   let migratedShown = $state(false);
 
@@ -111,6 +117,14 @@
     </div>
   </div>
 {/each}
+
+{#if showMedia && store.mediaBanner}
+  <div class="banner warn" role="status" data-testid="banner-media">
+    <span class="glyph light warn" aria-hidden="true"></span>
+    <p>{summaryBanner(store.mediaBanner)}</p>
+    <div class="actions"><button type="button" onclick={() => void checkAllWebImages()}>{MW.CHECK_ALL}</button><button type="button" onclick={() => store.mediaBanner = null}>{MW.LATER}</button></div>
+  </div>
+{/if}
 
 <style>
   .banner {
