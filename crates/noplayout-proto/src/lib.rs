@@ -76,6 +76,38 @@ pub enum Down {
     /// Renderer: close the preview browser (sent before `Role{active}` at a warm promotion,
     /// ADR 0124 §3). Idempotent. Answered with `Event::PreviewClosed`.
     ClosePreview,
+    /// Editor-role renderer only (ADR 0145, 0156 §10): open the editor browser at the lease's
+    /// page. Program and standby renderers refuse it (`Event::EditorFailed`), the output
+    /// process ignores it like every renderer-only message.
+    OpenEditor(EditorConfig),
+    /// Editor-role renderer: close the editor browser; `Event::EditorClosed` follows.
+    CloseEditor,
+    /// Editor-role renderer: the paint cap for the open editor browser (ADR 0145 §4): 10 while
+    /// editing or scrubbing, 30 during segment playback, 0 while the Edit view is hidden
+    /// (nothing is painted or relayed until the next cap).
+    EditorCap { fps: u8 },
+    /// Editor-role renderer: capture the next paint losslessly (ADR 0145 §9). The answer is
+    /// `Event::EditorCaptured` or `Event::EditorCaptureFailed` with the same `request`.
+    CaptureEditor { request: u64 },
+}
+
+/// Everything the editor-role renderer needs to open its editor browser (ADR 0145 §3, §8, §11;
+/// ADR 0156 §10). Additive to the protocol: appended after every existing `Down` variant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorConfig {
+    /// Editor page URL on the engine (`/host/editor.html?session=<leaseId>`).
+    pub url: String,
+    /// The document's full format raster (never a smaller surrogate, 0145 §3).
+    pub width: u32,
+    pub height: u32,
+    /// Page identity handed to the page by script injection after load, never in the URL
+    /// (E-046): the lease's incarnation and single-use registration token.
+    pub page_inc: u64,
+    pub page_token: String,
+    /// Initial paint cap, as `Down::EditorCap`.
+    pub cap_fps: u8,
+    /// The display relay's JPEG size and quality (the editor's own monitor socket).
+    pub monitor: MonitorConfig,
 }
 
 /// Output process settings the engine owns (PLAN §2.10.1, §4.2).
@@ -358,6 +390,66 @@ pub enum Event {
     },
     /// Renderer: the preview browser is closed (after `ClosePreview` or `Role{active}`).
     PreviewClosed,
+    /// Editor-role renderer: the editor page's main frame finished loading (ADR 0156 §10).
+    EditorLoaded {
+        http_status: i32,
+    },
+    /// Editor-role renderer: the editor browser's render process is gone.
+    EditorTerminated {
+        status: String,
+    },
+    /// `OpenEditor` was refused or could not be carried out: a program or standby renderer
+    /// received it, the browser did not open, or this build has no editor browser.
+    EditorFailed {
+        why: String,
+    },
+    /// Editor-role renderer: the editor browser is closed (after `CloseEditor`).
+    EditorClosed,
+    /// Editor-role renderer: `CaptureEditor { request }` succeeded. The PNG is a temporary
+    /// artifact at `path` under the renderer's cache directory (0145 §9: bytes never travel in
+    /// a control message); `sha256` is its byte hash, `width`×`height` its raster.
+    EditorCaptured {
+        request: u64,
+        width: u32,
+        height: u32,
+        path: String,
+        sha256: String,
+    },
+    /// Editor-role renderer: `CaptureEditor { request }` failed (timeout, no browser, encode).
+    EditorCaptureFailed {
+        request: u64,
+        why: String,
+    },
+    /// Editor-only D13: metadata for the JPEG with exactly this monitor `k`/frame sequence.
+    EditorFrame {
+        frame: EditorPaint,
+    },
+    /// Cumulative unmatched editor-frame pairs; never a program timing/recovery counter.
+    EditorFramesDropped {
+        total: u64,
+    },
+    /// Editor-only provenance from the original host Load timestamp. Appended; the
+    /// accepted D13 EditorFrame and all previous variant encodings remain unchanged.
+    EditorFrameBound {
+        frame: EditorPaint,
+        load_id: String,
+        command_seq: u64,
+    },
+}
+
+/// One editor rAF observation paired with that BeginFrame's OSR paint. Decimal page time is
+/// represented by its IEEE-754 bits so the control enum retains its existing Eq wire shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorPaint {
+    pub frame_seq: u64,
+    pub document_hash: String,
+    pub draft_hash: String,
+    pub segment_id: String,
+    pub time_ms_bits: u64,
+    pub paused: bool,
+    pub looping: bool,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// NDI runtime detection result.
@@ -854,6 +946,246 @@ mod tests {
             ui_latency_us: 120_000,
         });
         assert_eq!(round_trip(&pong), pong);
+    }
+
+    /// franky round 4 Q2 (a): the editor variants are additive and `PROTO_VERSION` stays 6, on
+    /// the condition that the encoding of every variant that existed before them is pinned.
+    /// Postcard writes a variant's index as a varint followed by its fields, so appending
+    /// variants cannot move an existing one; this test makes that a checked fact, byte for byte,
+    /// for every `Down`, `Event`, `Up`, `MonitorUp`, `MonitorDown` and `MonitorSource` variant of
+    /// protocol 6. A change to any of these bytes is a protocol change: bump `PROTO_VERSION`.
+    #[test]
+    fn protocol_6_encodings_are_pinned_byte_for_byte() {
+        fn body<T: Serialize>(msg: &T) -> Vec<u8> {
+            postcard::to_stdvec(msg).unwrap()
+        }
+        let cfg = renderer_config(Some("p".into()));
+        let cfg_body = body(&cfg);
+        let down = |msg: Down, want: &[u8]| assert_eq!(body(&msg), want, "{msg:?}");
+        down(Down::Ping { seq: 300 }, &[0, 0xAC, 0x02]);
+        down(Down::Shutdown, &[1]);
+        down(Down::HangPage { ms: 5 }, &[2, 5]);
+        down(Down::HangUi { ms: 5 }, &[3, 5]);
+        down(
+            Down::Configure(cfg.clone()),
+            &[&[4][..], &cfg_body].concat(),
+        );
+        down(Down::Role { active: true }, &[5, 1]);
+        down(
+            Down::Activate {
+                ring: "r".into(),
+                inc: 2,
+                mode: DriveMode::B,
+            },
+            &[6, 1, b'r', 2, 1],
+        );
+        let out = OutputConfig {
+            ndi: None,
+            monitor: MonitorConfig::default(),
+        };
+        down(
+            Down::ConfigureOutput(out.clone()),
+            &[&[7][..], &body(&out)].concat(),
+        );
+        down(Down::NdiCheckAgain, &[8]);
+        down(Down::OpenPreview, &[9]);
+        down(Down::ClosePreview, &[10]);
+        // The structs the variants carry, field for field.
+        let url = b"http://127.0.0.1:1/host/renderer.html?channel=1&role=program";
+        assert_eq!(
+            cfg_body,
+            [
+                // Format { 1920, 1080, 60000, 1001 }
+                &[0x80, 0x0F, 0xB8, 0x08, 0xE0, 0xD4, 0x03, 0xE9, 0x07][..],
+                &[0],    // DriveMode::A
+                &[1, 2], // epoch_mono_ns, lead_ns
+                &[url.len() as u8],
+                url,
+                &[3],       // page_inc
+                &[1, b't'], // page_token
+                &[6, b'n', b'p', b'-', b'1', b'-', b'3'],
+                &[0],          // active
+                &[1, 1, b'p']  // preview_url: Some("p")
+            ]
+            .concat()
+        );
+        assert_eq!(body(&out), [0, 0xE0, 0x03, 0x8E, 0x02, 80, 4]);
+
+        let event = |ev: Event, want: &[u8]| {
+            assert_eq!(
+                body(&Up::Event(ev.clone())),
+                [&[2][..], want].concat(),
+                "{ev:?}"
+            );
+        };
+        event(Event::PageLoaded { http_status: 200 }, &[0, 0x90, 0x03]);
+        event(Event::PageTerminated { status: "s".into() }, &[1, 1, b's']);
+        event(
+            Event::Console {
+                error: true,
+                text: "x".into(),
+            },
+            &[2, 1, 1, b'x'],
+        );
+        event(Event::ConfigureFailed { why: "w".into() }, &[3, 1, b'w']);
+        event(
+            Event::ActivateFailed {
+                ring: "r".into(),
+                why: "w".into(),
+            },
+            &[4, 1, b'r', 1, b'w'],
+        );
+        event(
+            Event::PaintStall {
+                inc: 1,
+                probe_seq: 2,
+            },
+            &[5, 1, 2],
+        );
+        event(
+            Event::SenderStall {
+                plane: "p".into(),
+                in_flight_ms: 250,
+            },
+            &[6, 1, b'p', 0xFA, 0x01],
+        );
+        event(
+            Event::SenderStuck {
+                plane: "p".into(),
+                in_flight_ms: 2000,
+            },
+            &[7, 1, b'p', 0xD0, 0x0F],
+        );
+        event(
+            Event::OutputStats(OutputStats::default()),
+            &[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        );
+        event(Event::DumpComplete { frames: 1 }, &[9, 1]);
+        event(
+            Event::NdiRuntime(NdiRuntime::Found {
+                version: "v".into(),
+            }),
+            &[10, 0, 1, b'v'],
+        );
+        event(
+            Event::OutputConfigured {
+                config: out.clone(),
+                ok: true,
+                why: None,
+            },
+            &[&[11][..], &body(&out), &[1, 0]].concat(),
+        );
+        event(Event::PreviewLoaded { http_status: 200 }, &[12, 0x90, 0x03]);
+        event(
+            Event::PreviewTerminated { status: "s".into() },
+            &[13, 1, b's'],
+        );
+        event(Event::PreviewFailed { why: "w".into() }, &[14, 1, b'w']);
+        event(Event::PreviewClosed, &[15]);
+
+        assert_eq!(body(&Up::Hello(renderer_hello()))[..2], [0, 1]);
+        assert_eq!(body(&Up::Hello(output_hello()))[..2], [0, 0]);
+        assert_eq!(
+            body(&Up::Pong(Pong {
+                seq: 1,
+                last_paint_seq: 2,
+                ui_latency_us: 3,
+            })),
+            [1, 1, 2, 3]
+        );
+        assert_eq!(
+            body(&MonitorUp::Hello {
+                proto: PROTO_VERSION,
+                token: "t".into(),
+                source: MonitorSource::Preview,
+            }),
+            [0, 6, 1, b't', 1]
+        );
+        assert_eq!(
+            body(&MonitorUp::Frame(MonitorFrame {
+                k: 9,
+                width: 1,
+                height: 1,
+                jpeg: vec![0xFF],
+            })),
+            [1, 9, 1, 1, 1, 0xFF]
+        );
+        assert_eq!(body(&MonitorDown::Credit { n: 4 }), [0, 4]);
+        assert_eq!(body(&MonitorSource::Program), [0]);
+        assert_eq!(PROTO_VERSION, 6, "franky round 4 Q2 (a): unchanged");
+    }
+
+    /// The editor variants (ADR 0156 §10) round trip and sit after every protocol-6 variant.
+    #[test]
+    fn editor_messages_round_trip_after_the_existing_variants() {
+        let cfg = EditorConfig {
+            url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
+            width: 1920,
+            height: 1080,
+            page_inc: 1,
+            page_token: "t".into(),
+            cap_fps: 10,
+            monitor: MonitorConfig::default(),
+        };
+        for down in [
+            Down::OpenEditor(cfg),
+            Down::CloseEditor,
+            Down::EditorCap { fps: 30 },
+            Down::CaptureEditor { request: 7 },
+        ] {
+            assert_eq!(round_trip(&down), down);
+        }
+        assert_eq!(postcard::to_stdvec(&Down::CloseEditor).unwrap(), [12]);
+        for ev in [
+            Event::EditorLoaded { http_status: 200 },
+            Event::EditorTerminated {
+                status: "Crashed".into(),
+            },
+            Event::EditorFailed {
+                why: "program renderer".into(),
+            },
+            Event::EditorClosed,
+            Event::EditorCaptured {
+                request: 7,
+                width: 1920,
+                height: 1080,
+                path: "/tmp/c.png".into(),
+                sha256: "ab".into(),
+            },
+            Event::EditorCaptureFailed {
+                request: 7,
+                why: "timeout".into(),
+            },
+            Event::EditorFrame {
+                frame: EditorPaint {
+                    frame_seq: 9,
+                    document_hash: "a".repeat(64),
+                    draft_hash: "b".repeat(64),
+                    segment_id: "in".into(),
+                    time_ms_bits: 250.0_f64.to_bits(),
+                    paused: true,
+                    looping: false,
+                    width: 1920,
+                    height: 1080,
+                },
+            },
+            Event::EditorFramesDropped { total: 3 },
+        ] {
+            let up = Up::Event(ev);
+            assert_eq!(round_trip(&up), up);
+            if let Up::Event(Event::EditorFrame { frame }) = &up {
+                let bound = Up::Event(Event::EditorFrameBound {
+                    frame: frame.clone(),
+                    load_id: "run/42".into(),
+                    command_seq: 1,
+                });
+                assert_eq!(round_trip(&bound), bound);
+            }
+        }
+        assert_eq!(
+            postcard::to_stdvec(&Up::Event(Event::EditorClosed)).unwrap(),
+            [2, 19]
+        );
     }
 
     #[test]

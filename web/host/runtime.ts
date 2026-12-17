@@ -1,7 +1,7 @@
 import type { GraphicsAPI } from 'ograf';
 import { ServerClock } from './clock';
 import type { Presentation } from './loader';
-import type { Action, HostDown, HostUp, LoadParams, Method, Params, Snapshot, SnapshotLayer, Timestamp } from './protocol';
+import type { Action, CheckpointRefusalReason, HostDown, HostUp, LoadParams, Method, Params, Snapshot, SnapshotLayer, Timestamp } from './protocol';
 
 export type Graphic = Pick<GraphicsAPI.Graphic, Method>;
 export interface Surface { show(layer: number): void; remove(): void }
@@ -9,9 +9,11 @@ export interface CreatedGraphic {
   graphic: Graphic; surface: Surface;
   manifest: { stepCount?: number; v_noplayout?: { recovery?: string } };
 }
+/** Which instance a created graphic belongs to; the private editor page keys its controllers by it. */
+export interface InstanceIdentity { instanceId: string; generation: number }
 export interface RuntimeAdapters {
   send(message: HostUp): void;
-  create(params: LoadParams): Promise<CreatedGraphic>;
+  create(params: LoadParams, identity: InstanceIdentity): Promise<CreatedGraphic>;
   now(): number;
   /**
    * `preview` (ADR 0124 §2): a cued load is played locally with `skipAnimation` once it has
@@ -32,7 +34,7 @@ interface Instance {
   localPlayed: boolean;
 }
 class CheckpointRestoreError extends Error {
-  constructor(readonly layer: SnapshotLayer) { super('Checkpoint restore failed'); }
+  constructor(readonly layer: SnapshotLayer, readonly reasonCode: CheckpointRefusalReason) { super('Checkpoint restore failed'); }
 }
 const failure = (statusCode: number, statusMessage: string): Outcome => ({ statusCode, statusMessage });
 const ok = (outcome: Outcome) => outcome.statusCode >= 200 && outcome.statusCode < 300;
@@ -173,7 +175,7 @@ export class HostRuntime {
     };
     this.instances.set(id, i);
     i.ready = this.bounded(i, async () => {
-      const created = await this.adapters.create(p);
+      const created = await this.adapters.create(p, { instanceId: id, generation });
       i.created = created;
       if (!i.alive || i.loadFailed) { created.surface.remove(); return failure(410, 'Instance disposed'); }
       const value = await created.graphic.load({ data: structuredClone(i.data), renderType: 'realtime', renderCharacteristics: p.renderCharacteristics,
@@ -211,7 +213,10 @@ export class HostRuntime {
       if (a.method === 'playAction' && instance.cued) this.promote(instance, Number(a.params.layer ?? instance.layer));
       if (a.method === 'updateAction') instance.data = { ...instance.data, ...(a.params.data as Params ?? {}) };
       try { stale ||= this.clock.lag(a.ts) > 500; } catch { /* direct embed without TimeSync */ }
-      const params = { ...a.params, ...((stale || replay) ? { skipAnimation: true } : {}), v_noplayout: { ts: a.ts, replay, serverNow: this.serverNow } };
+      // ADR 0144 §7: the ORIGINAL skip intent travels beside the forced stale/replay override, so a
+      // Designed replay can tell a live explicit cut from a timed segment it must reconstruct.
+      const skipAnimationRequested = a.params.skipAnimation === true;
+      const params = { ...a.params, ...((stale || replay) ? { skipAnimation: true } : {}), v_noplayout: { ts: a.ts, replay, serverNow: this.serverNow, skipAnimationRequested } };
       const result = this.invoke(instance, a.method, params);
       if (a.method === 'dispose') this.retire(instance, false);
       return result;
@@ -317,9 +322,15 @@ export class HostRuntime {
       for (const i of this.instances.values()) this.retire(i);
       // Engine owns the stored head/older checkpoints; a tail-only page cannot invent them.
       // Remain in rebuild (no Synced) until the engine sends the older checkpoint/load frontier.
+      // ADR 0149 §5: the structured refusal is what the engine acts on (validated against the cut
+      // it fed this page); the PageError text stays for diagnostics only.
+      if (error instanceof CheckpointRestoreError && error.layer.checkpoint) {
+        this.adapters.send({ type: 'CheckpointRefused', instanceId: error.layer.instanceId, generation: error.layer.generation,
+          frontierSeq: error.layer.checkpoint.frontierSeq, reasonCode: error.reasonCode });
+      }
       const text = error instanceof CheckpointRestoreError
         ? `checkpoint_discarded: ${JSON.stringify({ instanceId: error.layer.instanceId, generation: error.layer.generation,
-          frontierSeq: error.layer.checkpoint?.frontierSeq })}; resend older checkpoint or load frontier`
+          frontierSeq: error.layer.checkpoint?.frontierSeq, reasonCode: error.reasonCode })}; resend older checkpoint or load frontier`
         : 'snapshot_restore_failed: graphic load or replay failed';
       this.adapters.send({ type: 'PageError', text });
     }
@@ -333,10 +344,10 @@ export class HostRuntime {
     if (cp) {
       if (!Number.isSafeInteger(cp.frontierSeq) || cp.frontierSeq < 1 || cp.frontierSeq > s.lastSeq
           || l.journal.some((a) => a.seq <= cp.frontierSeq) || !notBefore(cp.cutTs, l.loadTs))
-        throw new CheckpointRestoreError(l);
+        throw new CheckpointRestoreError(l, 'invalid_frontier');
       const restored = await this.invoke(i, 'customAction', { id: 'v_noplayout_restore', payload: { state: cp.state, cutTs: cp.cutTs, nowTs: this.serverNow() },
         skipAnimation: true, v_noplayout: { ts: cp.cutTs, replay: true, serverNow: this.serverNow } });
-      if (!ok(restored)) { this.retire(i); throw new CheckpointRestoreError(l); }
+      if (!ok(restored)) { this.retire(i); throw new CheckpointRestoreError(l, 'restore_refused'); }
       i.frontier = cp.frontierSeq;
     }
   }

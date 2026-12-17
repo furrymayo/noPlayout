@@ -28,6 +28,11 @@ OGraf
   Union (EBU). See third_party/ograf/LICENSE and README.md; bundled example dependency notices
   remain with their original sources.
 
+Rusty File Dialog (rfd)
+  third_party/rfd-0.17.2/: rfd 0.17.2, MIT, Copyright (c) 2022 Bartłomiej Maryńczak.
+  Upstream: https://github.com/PolyMeilex/rfd. See third_party/rfd-0.17.2/LICENSE
+  and NOPLAYOUT-PATCH.md for the pinned release and noPlayout's additive controlled-picker patch.
+
 Fonts
   web/ui/fonts/InterVariable.woff2: Inter, Copyright (c) 2016 The Inter Project Authors
   (https://github.com/rsms/inter), SIL Open Font License 1.1 (web/ui/fonts/OFL-Inter.txt).

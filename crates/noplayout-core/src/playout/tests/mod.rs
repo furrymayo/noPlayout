@@ -6,6 +6,7 @@ mod channels_events;
 mod edits;
 pub(crate) mod links;
 mod ops;
+mod publication;
 mod restore;
 mod review2;
 pub(crate) mod rig;

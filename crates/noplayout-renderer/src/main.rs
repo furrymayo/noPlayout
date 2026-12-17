@@ -17,6 +17,7 @@
 //! preview never touches the ring, the begin-frame thread or the program browser.
 
 mod cef_host;
+mod editor;
 mod preview;
 
 use noplayout_frames::clock;
@@ -35,7 +36,20 @@ const PROBE_AFTER_NS: u64 = 100_000_000;
 
 /// Command-line options of the browser (main) process.
 #[derive(Debug, PartialEq, Eq)]
-struct Options {
+enum Options {
+    /// A program/standby renderer of one channel.
+    Channel {
+        channel: String,
+        slot: String,
+        cache_dir: PathBuf,
+    },
+    /// The editor preview tree (ADR 0145 §1): no channel, slot, ring, begin-frame thread,
+    /// standby or paint probe. Dispatched BEFORE any program renderer setup.
+    Editor { cache_dir: PathBuf },
+}
+
+/// What the program/standby path reads; unchanged from before the editor role existed.
+struct ChannelOptions {
     channel: String,
     slot: String,
     cache_dir: PathBuf,
@@ -45,6 +59,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut channel = None;
     let mut slot = None;
     let mut cache_dir = None;
+    let mut role = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |flag: &str| {
@@ -56,21 +71,35 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             "--channel" => channel = Some(value("--channel")?),
             "--slot" => slot = Some(value("--slot")?),
             "--cache-dir" => cache_dir = Some(PathBuf::from(value("--cache-dir")?)),
+            "--role" => role = Some(value("--role")?),
             // Chromium may append its own switches; they are not ours to refuse.
             other if other.starts_with("--") => {}
             other => return Err(format!("unexpected argument {other}")),
         }
     }
-    let usage = "usage: noplayout-renderer --channel <id> --slot a|b --cache-dir <dir>";
-    let slot = slot.ok_or(usage)?;
-    if slot != "a" && slot != "b" {
-        return Err(format!("--slot must be a or b, not {slot}"));
+    let usage = "usage: noplayout-renderer --channel <id> --slot a|b --cache-dir <dir> | noplayout-renderer --role editor --cache-dir <dir>";
+    match role.as_deref() {
+        Some("editor") => {
+            if channel.is_some() || slot.is_some() {
+                return Err("--role editor takes no --channel or --slot".into());
+            }
+            Ok(Options::Editor {
+                cache_dir: cache_dir.ok_or(usage)?,
+            })
+        }
+        Some(other) => Err(format!("--role must be editor, not {other}")),
+        None => {
+            let slot = slot.ok_or(usage)?;
+            if slot != "a" && slot != "b" {
+                return Err(format!("--slot must be a or b, not {slot}"));
+            }
+            Ok(Options::Channel {
+                channel: channel.ok_or(usage)?,
+                slot,
+                cache_dir: cache_dir.ok_or(usage)?,
+            })
+        }
     }
-    Ok(Options {
-        channel: channel.ok_or(usage)?,
-        slot,
-        cache_dir: cache_dir.ok_or(usage)?,
-    })
 }
 
 /// `156.0.31+ge603d97+chromium-156.0.8078.100` → (`156.0.31`, `156.0.8078.100`).
@@ -167,6 +196,24 @@ fn open_preview_refusal(active: bool, configured: bool, has_url: bool) -> Option
         Some("this renderer was configured without a preview page (active slot)")
     } else {
         None
+    }
+}
+
+/// franky round 4 Q2 (a): a program or standby renderer explicitly refuses every editor-role
+/// message (ADR 0145 §1: this process cannot host the editor browser). `OpenEditor` and
+/// `CaptureEditor` have an answer the engine waits for, so they are answered with a failure
+/// that names this renderer; `CloseEditor` and `EditorCap` have no browser to act on and get a
+/// log line only. `None`: not an editor message.
+fn refuse_editor_message(down: &Down) -> Option<Option<Event>> {
+    const WHY: &str = "this is a program/standby renderer, not the editor role";
+    match down {
+        Down::OpenEditor(_) => Some(Some(Event::EditorFailed { why: WHY.into() })),
+        Down::CaptureEditor { request } => Some(Some(Event::EditorCaptureFailed {
+            request: *request,
+            why: WHY.into(),
+        })),
+        Down::CloseEditor | Down::EditorCap { .. } => Some(None),
+        _ => None,
     }
 }
 
@@ -595,7 +642,27 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String]) -> Result<ExitCode, String> {
-    let opts = parse_options(args)?;
+    // ADR 0145 §1: the editor role is decided here, after the CEF subprocess early return in
+    // `main` and before anything of the program renderer (ring, begin-frame thread, standby,
+    // paint probe) is set up. `editor::run` never returns into the program path below.
+    let (channel, slot, cache_dir) = match parse_options(args)? {
+        Options::Editor { cache_dir } => {
+            // The cache dir is the editor browser's own CEF cache (ADR 0156 §3), never a
+            // channel's; `editor::run` opens the browser on `OpenEditor` and never returns here.
+            let (cef_version, chromium_version) = split_cef_version(cef_host::CEF_VERSION_FULL);
+            return editor::run(cache_dir, cef_version, chromium_version);
+        }
+        Options::Channel {
+            channel,
+            slot,
+            cache_dir,
+        } => (channel, slot, cache_dir),
+    };
+    let opts = ChannelOptions {
+        channel,
+        slot,
+        cache_dir,
+    };
     let name = std::env::var(proto::ENV_IPC_NAME).map_err(|_| {
         format!(
             "{} is not set: the renderer is started by noplayout-engine",
@@ -934,6 +1001,17 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             )) => {
                 eprintln!("noplayout-renderer: output-only message ignored");
             }
+            Ok(Wake::Down(
+                down @ (Down::OpenEditor(_)
+                | Down::CloseEditor
+                | Down::EditorCap { .. }
+                | Down::CaptureEditor { .. }),
+            )) => {
+                eprintln!("noplayout-renderer: editor-role message refused (program renderer)");
+                if let Some(Some(ev)) = refuse_editor_message(&down) {
+                    send(&mut tx, &Up::Event(ev));
+                }
+            }
             Ok(Wake::Down(Down::HangPage { ms })) => {
                 eprintln!("noplayout-renderer: hanging the program page for {ms} ms (fault K3)");
                 cef.run_script(&hang_script(ms));
@@ -1156,6 +1234,47 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
+    /// franky round 4 Q2 (a), condition 1: the program/standby renderer refuses every editor
+    /// variant; the ones with an awaited answer fail plainly, the rest are only logged, and no
+    /// program-renderer message is mistaken for one.
+    #[test]
+    fn program_renderer_refuses_every_editor_message() {
+        let cfg = proto::EditorConfig {
+            url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
+            width: 1920,
+            height: 1080,
+            page_inc: 1,
+            page_token: "t".into(),
+            cap_fps: 10,
+            monitor: proto::MonitorConfig::default(),
+        };
+        match refuse_editor_message(&Down::OpenEditor(cfg)) {
+            Some(Some(Event::EditorFailed { why })) => assert!(why.contains("program/standby")),
+            other => panic!("{other:?}"),
+        }
+        match refuse_editor_message(&Down::CaptureEditor { request: 9 }) {
+            Some(Some(Event::EditorCaptureFailed { request: 9, why })) => {
+                assert!(why.contains("program/standby"))
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(refuse_editor_message(&Down::CloseEditor), Some(None));
+        assert_eq!(
+            refuse_editor_message(&Down::EditorCap { fps: 30 }),
+            Some(None)
+        );
+        for down in [
+            Down::Ping { seq: 1 },
+            Down::Shutdown,
+            Down::OpenPreview,
+            Down::ClosePreview,
+            Down::Role { active: true },
+            Down::NdiCheckAgain,
+        ] {
+            assert_eq!(refuse_editor_message(&down), None, "{down:?}");
+        }
+    }
+
     /// ADR 0106: the pump guard is on by default; `0` turns it off, a number sets it, junk
     /// falls back to the default rather than silently disabling it.
     #[test]
@@ -1341,7 +1460,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             o,
-            Options {
+            Options::Channel {
                 channel: "1".into(),
                 slot: "b".into(),
                 cache_dir: PathBuf::from("/c"),
@@ -1359,6 +1478,35 @@ mod tests {
             .is_err()
         );
         assert!(parse_options(&args(&["--channel", "1"])).is_err());
+    }
+
+    /// ADR 0145 §1: the editor role is its own dispatch, never a channel renderer in disguise.
+    #[test]
+    fn parses_the_editor_role_without_channel_or_slot() {
+        assert_eq!(
+            parse_options(&args(&["--role", "editor", "--cache-dir", "/e"])).unwrap(),
+            Options::Editor {
+                cache_dir: PathBuf::from("/e")
+            }
+        );
+        assert!(parse_options(&args(&["--role", "editor"])).is_err());
+        assert!(
+            parse_options(&args(&[
+                "--role",
+                "editor",
+                "--channel",
+                "1",
+                "--cache-dir",
+                "/e"
+            ]))
+            .is_err()
+        );
+        assert!(parse_options(&args(&["--role", "program", "--cache-dir", "/e"])).is_err());
+        // Without the engine's socket env the role stops before any renderer setup; it never
+        // falls through to the program path.
+        unsafe { std::env::remove_var(proto::ENV_IPC_NAME) };
+        let err = editor::engine_environment().unwrap_err();
+        assert!(err.contains("started by noplayout-engine"), "{err}");
     }
 
     #[test]

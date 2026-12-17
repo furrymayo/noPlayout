@@ -5,11 +5,16 @@
 #[cfg(test)]
 mod api_tests;
 pub mod api_v1;
+pub mod editor;
+pub mod editor_assets;
+pub mod editor_library;
+pub mod editor_transfer;
 pub mod events;
 pub mod ograf;
 pub mod openapi;
 pub mod problem;
 mod rebind;
+mod upload_body;
 pub use problem::ApiProblem;
 #[cfg(test)]
 pub(crate) use rebind::refuse;
@@ -61,6 +66,15 @@ pub struct ApiState {
     pub data: Option<std::path::PathBuf>,
     /// Open `/ws/events` sockets, capped at `events::MAX_EVENT_SOCKETS` (ADR 0125 §4).
     pub event_sockets: Arc<std::sync::atomic::AtomicUsize>,
+    /// The single shared editor document actor (ADR 0155, mounted per ADR 0157); `None` disables
+    /// every `/api/v1/editor/*` route (health-only servers, or an editor store that failed to open).
+    pub editor: Option<crate::editor::EditorHandle>,
+    /// Save = publish (ADR 0146 §3–4, ADR 0159); `None` withholds the Save route.
+    pub saver: Option<Arc<crate::editor::save::Saver>>,
+    /// The editor preview supervisor (ADR 0145); `None` withholds the preview lease routes.
+    pub preview: Option<crate::editor::preview::PreviewHandle>,
+    /// The editor reference-image store (ADR 0162 §D4, D4.3); `None` withholds its routes.
+    pub references: Option<crate::editor::references::ReferenceStore>,
 }
 
 impl Default for ApiState {
@@ -82,6 +96,10 @@ impl Default for ApiState {
             listener: None,
             data: None,
             event_sockets: Arc::default(),
+            editor: None,
+            saver: None,
+            preview: None,
+            references: None,
         }
     }
 }
@@ -98,6 +116,10 @@ impl std::fmt::Debug for ApiState {
             .field("channels", &self.channels.is_some())
             .field("settings", &self.settings.get().is_some())
             .field("data", &self.data)
+            .field("editor", &self.editor.is_some())
+            .field("saver", &self.saver.is_some())
+            .field("preview", &self.preview.is_some())
+            .field("references", &self.references.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -145,13 +167,18 @@ pub fn private_router(
 ) -> Router {
     let remote = state.health.remote();
     let token = state.token.clone();
-    base_router(state.clone()).merge(gated(
-        user_router(state),
-        policy,
-        token,
-        private_port,
-        Some(remote),
-    ))
+    base_router(state.clone())
+        .route(
+            "/editor/drafts/{leaseId}/{draftHash}/{*asset}",
+            get(editor::draft_asset).with_state(state.clone()),
+        )
+        .merge(gated(
+            user_router(state),
+            policy,
+            token,
+            private_port,
+            Some(remote),
+        ))
 }
 
 fn base_router(state: Arc<ApiState>) -> Router {
@@ -161,6 +188,7 @@ fn base_router(state: Arc<ApiState>) -> Router {
         .route("/out/{channel}/preview", get(preview_page))
         .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
         .route("/ws/host/{channel}", get(host_ws))
+        .route("/ws/editor/{session}", get(editor_ws))
         .route("/ws/monitor/{channel}/{source}", get(monitor_ws))
         .route("/api/v1/outputs/ndi/check", post(ndi_check))
         .route("/api/v1/outputs/test-pattern", post(test_pattern))
@@ -435,6 +463,28 @@ async fn host_ws(
         .on_upgrade(move |socket| bus.serve_socket(channel, peer, socket)))
 }
 
+/// `/ws/editor/{session}` (ADR 0145 §11, ADR 0156 §11): the private editor page's socket, one
+/// session per preview lease. 404 without a preview supervisor or for a session that is not
+/// open; the registration itself (role, loopback, lease inc/token) is checked by the session.
+async fn editor_ws(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(session): axum::extract::Path<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ws: axum::extract::ws::WebSocketUpgrade,
+) -> Result<axum::response::Response, StatusCode> {
+    let bus = state
+        .preview
+        .as_ref()
+        .map(|p| p.sessions().clone())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if !bus.exists(&session) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(ws
+        .max_message_size(noplayout_proto::MAX_FRAME)
+        .on_upgrade(move |socket| bus.serve_socket(session, peer, socket)))
+}
+
 async fn host_asset(
     State(state): State<Arc<ApiState>>,
     axum::extract::Path(asset): axum::extract::Path<String>,
@@ -452,6 +502,11 @@ async fn host_asset(
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
+    #[cfg(noplayout_m5_identity)]
+    let bytes = crate::m5_identity::runtime::host(&asset, bytes).map_err(|reason| {
+        tracing::error!(%reason, "M5 identity host response refused");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     Ok((
         [
             ("content-type", asset_mime(&asset)),
@@ -626,14 +681,30 @@ async fn library_asset(
     let library = state.library.clone().ok_or(StatusCode::NOT_FOUND)?;
     let mime = asset_mime(&asset);
     // Disk I/O must not block the async engine's control handlers.
-    let bytes = tokio::task::spawn_blocking(move || library.read_asset(&hash, &asset))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let bytes = tokio::task::spawn_blocking(move || {
+        let bytes = library
+            .read_asset(&hash, &asset)
+            .map_err(|_| StatusCode::NOT_FOUND)?;
+        #[cfg(noplayout_m5_identity)]
+        let bytes = crate::m5_identity::runtime::module(&library, &hash, &asset, bytes).map_err(
+            |reason| {
+                tracing::error!(%reason, "M5 identity module response refused");
+                StatusCode::INTERNAL_SERVER_ERROR
+            },
+        )?;
+        Ok::<_, StatusCode>(bytes)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+    let cache = if cfg!(noplayout_m5_identity) {
+        "no-store"
+    } else {
+        "public, max-age=31536000, immutable"
+    };
     Ok((
         [
             ("content-type", mime),
-            ("cache-control", "public, max-age=31536000, immutable"),
+            ("cache-control", cache),
             ("x-content-type-options", "nosniff"),
         ],
         bytes,
@@ -729,6 +800,8 @@ pub async fn serve_router(
         .await
 }
 
+#[cfg(all(test, not(noplayout_m5_identity)))]
+mod identity_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

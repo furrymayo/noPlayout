@@ -1,0 +1,6 @@
+[
+  {"name":"registered-no-current","fixture":1,"segment":0,"revision":0,"action":1,"timeUs":"0","packetHex":"4d3554310100000000000100000000000000000000000000000000002cdc4b6d"},
+  {"name":"animated","fixture":6,"segment":3,"revision":123456,"action":987654,"timeUs":"123456789","packetHex":"4d355431060340e2010006120f0015cd5b0700000000000000000000b6376040"},
+  {"name":"linked-and-boundaries","fixture":8,"segment":255,"revision":4294967295,"action":4294967295,"timeUs":"18446744073709551615","packetHex":"4d35543108ffffffffffffffffffffffffffffffffff0000000000004426fb57"},
+  {"name":"unregistered","fixture":0,"segment":0,"revision":2,"action":5,"timeUs":"500000","packetHex":"4d3554310000020000000500000020a1070000000000000000000000bd81e8be"}
+]

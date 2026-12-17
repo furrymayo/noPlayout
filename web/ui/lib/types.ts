@@ -142,6 +142,9 @@ export type EventKind =
   | 'health'
   | 'settings'
   | 'channels'
+  | 'editorDocument'
+  | 'editorLibrary'
+  | 'editorPreview'
   | 'variableChanged'
   | 'variableDeleted'
   | 'variables'
@@ -864,6 +867,8 @@ export interface HealthView extends Omit<Health, 'channels'> {
   rosstalk?: RossTalkHealth;
   remote?: RemoteHealth; // GAP-H5
   events?: HealthEvent[]; // GAP-H7
+  /** The editor preview tree's own block (ADR 0145 §12, ADR 0156); never a channel row. */
+  editor?: unknown;
 }
 
 /** `GET /api/v1/diagnostics` ("Copy diagnostics"). */

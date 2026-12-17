@@ -10,13 +10,17 @@ pub mod channelspec;
 pub mod children;
 pub mod client;
 pub mod ctl;
+pub mod designed;
 pub mod diagnostics;
+pub mod editor;
 pub mod health;
 pub mod hostbus;
 pub mod http;
 pub mod instance;
 pub mod library;
 pub mod logging;
+#[cfg(any(test, noplayout_m5_identity))]
+pub mod m5_identity;
 pub mod monitor;
 pub mod outputs;
 pub mod paths;

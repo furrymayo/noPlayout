@@ -173,6 +173,8 @@ async fn self_test() -> ExitCode {
 }
 
 async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
+    #[cfg(noplayout_m5_identity)]
+    noplayout_core::m5_identity::runtime::startup().map_err(anyhow::Error::msg)?;
     let data = paths::data_dir()?;
     let mut lock = match InstanceLock::acquire(&data) {
         Ok(lock) => lock,
@@ -234,6 +236,20 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // is journalled; channels have nothing on air before the show opens.
     let (bus_events, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
     let library = noplayout_core::library::Library::open(data.join("library"))?;
+    // The single shared editor document actor (ADR 0155). An unopenable store disables the
+    // editor routes; playout never depends on it.
+    let editor = match noplayout_core::editor::EditorHandle::open(
+        data.join("editor"),
+        Arc::new(settings::fs::RealFs),
+    )
+    .await
+    {
+        Ok(handle) => Some(handle),
+        Err(e) => {
+            tracing::error!(error = %e, "editor store unavailable; editor routes disabled");
+            None
+        }
+    };
     // ADR 0111 / 0138: ChannelManager applies each resolved spec's format to its bus actor;
     // an ordinary settings launch must not read the harness format from the environment.
     let bus = noplayout_core::hostbus::HostBus::start_with_library(
@@ -292,6 +308,18 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let listener_status = http_server.status();
     let settings_slot = Arc::new(std::sync::OnceLock::new());
     let playout_slot = Arc::new(std::sync::OnceLock::new());
+    let preview = editor.as_ref().map(|_| {
+        noplayout_core::editor::preview::PreviewHandle::start(
+            noplayout_core::editor::preview::PreviewConfig::new(
+                children::default_exe(Kind::Renderer),
+                data.join("cef-cache").join("editor"),
+            )
+            .with_port(bound.port()),
+            Box::new(noplayout_core::editor::preview::SysinfoMeter::default()),
+            Arc::new(noplayout_core::editor::preview::OsPriority),
+            health.clone(),
+        )
+    });
     let state = Arc::new(ApiState {
         library: Some(library.clone()),
         health: health.clone(),
@@ -308,12 +336,48 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         listener: Some(listener_status.clone()),
         data: Some(data.clone()),
         event_sockets: Arc::default(),
+        editor: editor.clone(),
+        // Save = publication: fresh clean lossless capture, or the existing refusal with
+        // revision/library unchanged. No thumbnail fallback or program-renderer involvement.
+        saver: editor.clone().map(|handle| {
+            Arc::new(noplayout_core::editor::save::Saver::new(
+                handle,
+                library.clone(),
+                data.join("editor").join("staging"),
+                noplayout_core::editor::runtime::RuntimeArtifact::embedded(),
+                Arc::new(noplayout_core::editor::save::ProductionThumbnailer::new(
+                    preview.clone(),
+                    data.join("editor"),
+                    noplayout_core::editor::runtime::RuntimeArtifact::embedded(),
+                )),
+                playout_slot.clone(),
+            ))
+        }),
+        // The editor preview supervisor (ADR 0145): its own renderer tree, niced below air,
+        // 1 Hz memory guard, torn down whole; never a channel's renderer.
+        preview,
+        // Reference images (ADR 0162 §D4, D4.3): a contained store beside the document records,
+        // never the library's runtime assets, never exported. Unopenable → routes withheld.
+        references: editor.as_ref().and_then(|_| {
+            match noplayout_core::editor::references::ReferenceStore::open(
+                &data.join("editor"),
+                Arc::new(settings::fs::RealFs),
+            ) {
+                Ok(store) => Some(store),
+                Err(e) => {
+                    tracing::error!(reason = %e, "editor reference store unavailable");
+                    None
+                }
+            }
+        }),
     });
     let app = http::router_with_settings(state.clone());
     let server_stop = Arc::new(Notify::new());
     // The private loopback origin serves the user routes behind the document's access token
     // (ADR 0125 §8); the policy follows the settings document once it is loaded.
     let private_policy = Arc::new(std::sync::RwLock::new(starting_private_policy()));
+    let saver = state.saver.clone();
+    let preview = state.preview.clone();
     let internal_app = if harness {
         app.clone()
     } else {
@@ -385,6 +449,10 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // `/api/v1`, `/ograf/v1`, `/ws/events` and the RossTalk listener serve from here on
     // (ADR 0125, ADR 0127).
     let _ = playout_slot.set(playout.clone());
+    // Shows saved before an editor publication re-pin to it on open/TAKE (ADR 0146 §4).
+    if let Some(saver) = &saver {
+        saver.announce_publications().await;
+    }
     if !harness {
         match report.running.listener.as_ref() {
             Some(public) => {
@@ -505,6 +573,10 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     }
     // Flush the show before the channels go (ADR 0122 §2); the journal writer is joined after
     // the channel actors (its last clones) stop, so the final records reach the disk.
+    // The editor tree goes before the channels: it is never part of air (ADR 0145 §12).
+    if let Some(preview) = &preview {
+        preview.shutdown().await;
+    }
     let journal_thread = playout.shutdown().await;
     drop(bus);
 

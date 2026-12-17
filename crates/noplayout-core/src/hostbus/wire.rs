@@ -183,6 +183,14 @@ pub enum HostUp {
     CheckpointDeferred {
         instance_id: String,
     },
+    /// ADR 0149 §5: the page could not restore the checkpoint the engine fed it in its Snapshot.
+    /// Validated against that connection's fed cut; never an instruction to delete a global record.
+    CheckpointRefused {
+        instance_id: String,
+        generation: u64,
+        frontier_seq: u64,
+        reason_code: String,
+    },
 }
 
 /// WebSocket close codes (§2.14).
@@ -217,6 +225,7 @@ mod tests {
             json!({"type": "PageError", "text": "x"}),
             json!({"type": "CheckpointResult", "instanceId": "i", "generation": 1, "frontierSeq": 3, "cutTs": ts, "state": {}}),
             json!({"type": "CheckpointDeferred", "instanceId": "i"}),
+            json!({"type": "CheckpointRefused", "instanceId": "i", "generation": 1, "frontierSeq": 3, "reasonCode": "restore_refused"}),
         ] {
             let m: HostUp =
                 serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{v}: {e}"));

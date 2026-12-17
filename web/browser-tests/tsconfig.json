@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["edit-screens-fixture.svelte"]
+}

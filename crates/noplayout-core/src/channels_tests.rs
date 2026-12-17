@@ -394,7 +394,12 @@ fn fake_child_process() {
             token,
         })
     };
-    proto::write_frame(&mut stream, &Up::Hello(hello)).unwrap();
+    let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
+    // M5-only scheduling fault: delay the fixture's launch-log append.
+    // The marker belongs to one editor fixture, never a program/standby launch.
+    if role == "renderer" && log_path.with_file_name("delay-editor-launch-log").exists() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     fn record(log: &mut fs::File, value: serde_json::Value) {
         // One append write per record: output and both renderer processes share this file.
         log.write_all(format!("{value}\n").as_bytes()).unwrap();
@@ -412,9 +417,11 @@ fn fake_child_process() {
             "rate":std::env::var(proto::Format::ENV_RATE).ok(),
             "size":std::env::var(proto::Format::ENV_SIZE).ok()}),
     );
+    // Hello publishes readiness to callers. Complete the unbuffered launch record first:
+    // observing the PID/priority in Health must also make its fixture receipt readable.
+    proto::write_frame(&mut stream, &Up::Hello(hello)).unwrap();
     let mut current = None;
     // `fake-pages` marker (ADR 0124 tests): run the pages a real renderer would.
-    let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
     let root = log_path.parent().unwrap().to_path_buf();
     let pages = root.join("fake-pages").exists();
     // Opt-in receipt evidence for the configure-timeout test, never events.jsonl.
@@ -586,6 +593,58 @@ fn fake_child_process() {
                 if active && let Some(open) = preview_open.take() {
                     open.store(false, std::sync::atomic::Ordering::Relaxed);
                 }
+            }
+            // The editor role (ADR 0156 §9–§10; `editor::preview::tests`): the browser opens on
+            // the lease's page, its paints flow on the tree's own monitor socket with this
+            // launch's token, and the cap is recorded. No channel, no page server here.
+            Down::OpenEditor(cfg) => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"openEditor":{
+                        "url":cfg.url,"width":cfg.width,"height":cfg.height,
+                        "pageInc":cfg.page_inc,"pageToken":cfg.page_token,"capFps":cfg.cap_fps,
+                        "monitor":[cfg.monitor.width,cfg.monitor.height,cfg.monitor.quality,cfg.monitor.every_n],
+                    },"order":order}),
+                );
+                let open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                if let Ok(name) = std::env::var(proto::ENV_MONITOR_NAME) {
+                    fake_preview_monitor(
+                        name,
+                        std::env::var(proto::ENV_IPC_TOKEN).unwrap(),
+                        open.clone(),
+                    );
+                }
+                preview_open = Some(open);
+                proto::write_frame(
+                    &mut stream,
+                    &Up::Event(Event::EditorLoaded { http_status: 200 }),
+                )
+                .unwrap();
+                // Cumulative editor-only diagnostic events; the supervisor never decreases
+                // its counter when a stale smaller sample arrives.
+                for total in [3, 2] {
+                    proto::write_frame(
+                        &mut stream,
+                        &Up::Event(Event::EditorFramesDropped { total }),
+                    )
+                    .unwrap();
+                }
+            }
+            Down::EditorCap { fps } => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"editorCap":fps,"order":order}),
+                );
+            }
+            Down::CloseEditor => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"closeEditor":true,"order":order}),
+                );
+                if let Some(open) = preview_open.take() {
+                    open.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+                proto::write_frame(&mut stream, &Up::Event(Event::EditorClosed)).unwrap();
             }
             Down::Shutdown => break,
             _ => {}

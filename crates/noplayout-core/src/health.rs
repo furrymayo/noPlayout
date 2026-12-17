@@ -451,6 +451,9 @@ pub struct Health {
     /// The RossTalk listener (M4-R, ADR 0127 §9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rosstalk: Option<RossTalkHealth>,
+    /// The editor preview tree (ADR 0145 §12): its own block, never a channel row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<serde_json::Value>,
     /// Remote-control traffic on the user routes (GAP-H5).
     #[serde(default)]
     pub remote: RemoteHealth,
@@ -691,6 +694,8 @@ pub struct HealthState {
     scopes: Arc<RwLock<std::collections::BTreeMap<String, ProcessScope>>>,
     playout: Arc<RwLock<Option<PlayoutHealth>>>,
     rosstalk: Arc<RwLock<Option<RossTalkHealth>>>,
+    /// The editor preview supervisor's block (ADR 0145 §12).
+    editor: Arc<RwLock<Option<serde_json::Value>>>,
     /// Remote-control counters (GAP-H5), one per engine.
     remote: Arc<RemoteStats>,
     /// The event ring (GAP-H7), one per engine.
@@ -716,6 +721,7 @@ impl HealthState {
             scopes: Arc::new(RwLock::new(Default::default())),
             playout: Arc::new(RwLock::new(None)),
             rosstalk: Arc::new(RwLock::new(None)),
+            editor: Arc::new(RwLock::new(None)),
             remote: Arc::default(),
             events: Arc::default(),
         }
@@ -782,6 +788,7 @@ impl HealthState {
                 scopes: self.scopes.clone(),
                 playout: self.playout.clone(),
                 rosstalk: self.rosstalk.clone(),
+                editor: self.editor.clone(),
                 remote: self.remote.clone(),
                 events: self.events.clone(),
                 ..Self::new()
@@ -902,6 +909,15 @@ impl HealthState {
         }
     }
 
+    /// The editor preview supervisor publishes its block here (ADR 0145 §12).
+    pub fn publish_editor(&self, v: impl serde::Serialize) {
+        let v = serde_json::to_value(v).ok();
+        match self.editor.write() {
+            Ok(mut p) => *p = v,
+            Err(p) => *p.into_inner() = v,
+        }
+    }
+
     pub fn snapshot(&self) -> Health {
         let read = |slot: &Arc<RwLock<ChildHealth>>| match slot.read() {
             Ok(h) => h.clone(),
@@ -949,6 +965,11 @@ impl HealthState {
                 .clone(),
             rosstalk: self
                 .rosstalk
+                .read()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
+            editor: self
+                .editor
                 .read()
                 .unwrap_or_else(|p| p.into_inner())
                 .clone(),

@@ -1,0 +1,1 @@
+{"format":"m5-identity-registry/1","documents":[{"documentId":"example-f1-document","fixture":1,"segments":{"example-in":1,"example-out":2}},{"documentId":"example-linked-f4-document","fixture":8,"segments":{"example-in":1,"example-out":2}}]}

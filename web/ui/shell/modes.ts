@@ -3,6 +3,6 @@
 
 export type Mode = 'playout' | 'edit';
 
-export const MODES: readonly Mode[] = ['playout'];
+export const MODES: readonly Mode[] = ['edit', 'playout'];
 
 export const DEFAULT_MODE: Mode = 'playout';

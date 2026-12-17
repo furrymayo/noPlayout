@@ -1,0 +1,17 @@
+# ADR 0159 D15: sync rfd can dispatch app-modal runModal to the UI thread.
+disallowed-methods = [
+  { path = "rfd::FileDialog::pick_file", reason = "ADR 0159 D15: app-modal picker forbidden; use the guarded parented async sheet" },
+  { path = "rfd::FileDialog::pick_files", reason = "ADR 0159 D15: app-modal picker forbidden; use the guarded parented async sheet" },
+  { path = "rfd::FileDialog::pick_folder", reason = "ADR 0159 D15: app-modal picker forbidden; use the guarded parented async sheet" },
+  { path = "rfd::FileDialog::pick_folders", reason = "ADR 0159 D15: app-modal picker forbidden; use the guarded parented async sheet" },
+  { path = "rfd::FileDialog::pick_file_or_folder", reason = "ADR 0159 D15: app-modal picker forbidden; use the guarded parented async sheet" },
+  { path = "rfd::FileDialog::pick_files_or_folders", reason = "ADR 0159 D15: app-modal picker forbidden; use the guarded parented async sheet" },
+  { path = "rfd::FileDialog::save_file", reason = "ADR 0159 D15: app-modal save forbidden; use a guarded parented async sheet" },
+  { path = "rfd::AsyncFileDialog::pick_file", reason = "ADR 0159 D16: uncontrolled picker forbidden; only pick_folder_controlled is approved" },
+  { path = "rfd::AsyncFileDialog::pick_files", reason = "ADR 0159 D16: uncontrolled picker forbidden; only pick_folder_controlled is approved" },
+  { path = "rfd::AsyncFileDialog::pick_folder", reason = "ADR 0159 D16: uncontrolled picker forbidden; only pick_folder_controlled is approved" },
+  { path = "rfd::AsyncFileDialog::pick_folders", reason = "ADR 0159 D16: uncontrolled picker forbidden; only pick_folder_controlled is approved" },
+  { path = "rfd::AsyncFileDialog::pick_file_or_folder", reason = "ADR 0159 D16: uncontrolled picker forbidden; only pick_folder_controlled is approved" },
+  { path = "rfd::AsyncFileDialog::pick_files_or_folders", reason = "ADR 0159 D16: uncontrolled picker forbidden; only pick_folder_controlled is approved" },
+  { path = "rfd::AsyncFileDialog::save_file", reason = "ADR 0159 D16: uncontrolled save forbidden; only pick_folder_controlled is approved" },
+]

@@ -99,7 +99,21 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(variable_routes::item_hidden_actions))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer_body));
-    rest.merge(import).with_state(state)
+    let v1 = rest.merge(import).with_state(state.clone());
+    // The editor routes (ADR 0155/0157) ride the same gate and OpenAPI document; they exist only
+    // when the engine opened its editor store.
+    match &state.editor {
+        Some(editor) => v1
+            .merge(super::editor::router(editor.clone()))
+            .merge(super::editor_library::router(state.clone()))
+            .merge(super::editor_assets::router(state.clone()))
+            .merge(super::editor_transfer::router(state.clone()))
+            .merge(super::editor::impact_router().with_state(state.clone()))
+            .merge(super::editor::save_router(state.saver.is_some()).with_state(state.clone()))
+            .merge(super::editor::preview_router(state.preview.is_some()).with_state(state.clone()))
+            .merge(super::editor::reference_router(state.references.is_some()).with_state(state)),
+        None => v1,
+    }
 }
 
 /// Read the whole request body (capped at [`BODY_LIMIT`]) before the handler runs, so a

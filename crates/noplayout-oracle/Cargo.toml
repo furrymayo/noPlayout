@@ -1,5 +1,6 @@
 [package]
 name = "noplayout-oracle"
+default-run = "noplayout-oracle"
 description = "Test and harness only: decodes the frame-oracle and recovery-probe patches from pixels, from a paint dump or at an NDI receiver"
 version.workspace = true
 edition.workspace = true
@@ -15,6 +16,9 @@ serde_json.workspace = true
 # clock for arrival times (S7b's t1 is measured at the receiver on the same clock as t0).
 noplayout-ndi.workspace = true
 noplayout-frames.workspace = true
+
+[dev-dependencies]
+png.workspace = true
 
 [lints]
 workspace = true

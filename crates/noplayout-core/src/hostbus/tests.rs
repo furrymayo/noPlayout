@@ -1258,6 +1258,7 @@ fn restored(channel: &str) -> Vec<onair::RestoredInstance> {
                 ),
             ],
             checkpoint: None,
+            older_checkpoints: vec![],
             origin: Some(LoadOrigin {
                 item_id: uuid::Uuid::now_v7(),
                 take_id: 10,
@@ -1277,6 +1278,7 @@ fn restored(channel: &str) -> Vec<onair::RestoredInstance> {
             load_ts: ts,
             journal: vec![],
             checkpoint: None,
+            older_checkpoints: vec![],
             origin: None,
         },
     ]
@@ -1582,5 +1584,378 @@ async fn bus_swaps_the_journal_publishes_layers_and_serves_in_process_pages() {
         "a channel added after the swap journals to the new file"
     );
     assert!(!layers.borrow().contains_key("3"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// ---- ADR 0149: checkpoint lifecycle (scheduling, validation, history, refusal fallback) ----
+
+fn designed() -> crate::recovery::ResolvedDeclaration {
+    crate::recovery::ResolvedDeclaration {
+        declaration: crate::recovery::Declaration::parse(json!({"recovery":"checkpoint"})).unwrap(),
+        source: crate::recovery::DeclarationSource::Manifest,
+        graphic_name: "Designed".into(),
+    }
+}
+
+/// A committed Designed load on `layer` under the active page `conn`.
+fn designed_load(s: &mut ChannelState, conn: ConnId, layer: u32) -> Dispatched {
+    let d = s
+        .dispatch_with_recovery(
+            Command::Load {
+                layer,
+                graphic_url: "/library/x/g.ograf.json".into(),
+                data: Some(json!({"value": 0})),
+                cued: false,
+            },
+            designed(),
+        )
+        .unwrap()
+        .0;
+    s.page(conn, result(&d, d.seq, None));
+    d
+}
+
+/// A committed update on `layer`; returns its seq.
+fn committed_update(
+    s: &mut ChannelState,
+    conn: ConnId,
+    d: &Dispatched,
+    layer: u32,
+    value: u64,
+) -> u64 {
+    let seq = s
+        .dispatch(Command::Update {
+            target: Target::Layer(layer),
+            data: json!({"value": value}),
+            skip_animation: false,
+        })
+        .unwrap()
+        .0
+        .seq;
+    s.page(conn, result(d, seq, None));
+    seq
+}
+
+fn cut(d: &Dispatched, frontier_seq: u64, cut_ts: crate::time::Ts, n: u64) -> HostUp {
+    HostUp::CheckpointResult {
+        instance_id: d.instance_id.clone(),
+        generation: d.generation,
+        frontier_seq,
+        cut_ts,
+        state: json!({"n": n}),
+    }
+}
+
+fn snapshots(out: &Out) -> Vec<(ConnId, Snapshot)> {
+    out.sends
+        .iter()
+        .filter_map(|(c, m)| match m {
+            HostDown::Snapshot(s) => Some((*c, (**s).clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn checkpoint_frontier_must_be_a_settled_action_of_that_instance() {
+    let mut s = ch();
+    active(&mut s, 1);
+    let a = designed_load(&mut s, 1, 10);
+    let b = designed_load(&mut s, 1, 20);
+    let ua = committed_update(&mut s, 1, &a, 10, 1);
+    let ub = committed_update(&mut s, 1, &b, 20, 1);
+    let pending = s
+        .dispatch(Command::Update {
+            target: Target::Layer(10),
+            data: json!({"value": 2}),
+            skip_animation: false,
+        })
+        .unwrap()
+        .0
+        .seq;
+    let after_pending = committed_update(&mut s, 1, &a, 10, 3);
+    let now = s.now();
+    // A seq borrowed from another layer is not this instance's frontier.
+    assert!(s.page(1, cut(&a, ub, now.clone(), 1)).log.is_empty());
+    // A cut at a later action while a lower call of this instance is still pending would
+    // duplicate or lose that call's effects: not settled.
+    assert!(
+        s.page(1, cut(&a, after_pending, now.clone(), 2))
+            .log
+            .is_empty()
+    );
+    // Once the lower call commits, the same cut is a settled frontier.
+    s.page(1, result(&a, pending, None));
+    assert_eq!(
+        s.page(1, cut(&a, after_pending, now.clone(), 2)).log.len(),
+        1
+    );
+    // A cut taken before the load, or an unbounded state, is refused.
+    let early = crate::time::Ts {
+        utc_us: 0,
+        ..now.clone()
+    };
+    assert!(s.page(1, cut(&a, ua, early, 3)).log.is_empty());
+    let huge = HostUp::CheckpointResult {
+        instance_id: a.instance_id.clone(),
+        generation: a.generation,
+        frontier_seq: ua,
+        cut_ts: now.clone(),
+        state: json!({"blob": "x".repeat(CHECKPOINT_STATE_MAX_BYTES + 1)}),
+    };
+    assert!(s.page(1, huge).log.is_empty());
+    // A mirror's cut is never recorded.
+    s.register(2, false, &reg(Role::Preview, None, None))
+        .unwrap();
+    assert!(s.page(2, cut(&a, ua, now.clone(), 4)).log.is_empty());
+    // The settled update of this instance is; so is the load itself.
+    assert_eq!(s.page(1, cut(&a, ua, now.clone(), 5)).log.len(), 1);
+    assert_eq!(s.page(1, cut(&b, b.seq, now, 6)).log.len(), 1);
+    let snap = s.snapshot();
+    assert_eq!(snap.layers[0].checkpoint.as_ref().unwrap().frontier_seq, ua);
+    assert_eq!(
+        snap.layers[1].checkpoint.as_ref().unwrap().frontier_seq,
+        b.seq
+    );
+    assert_eq!(
+        snap.layers[1].journal.len(),
+        1,
+        "the tail after the load frontier"
+    );
+}
+
+#[test]
+fn refused_checkpoint_falls_back_to_the_older_cut_then_the_load_frontier_for_that_page_only() {
+    let mut s = ch();
+    active(&mut s, 1);
+    let d = designed_load(&mut s, 1, 10);
+    let u1 = committed_update(&mut s, 1, &d, 10, 1);
+    let u2 = committed_update(&mut s, 1, &d, 10, 2);
+    let u3 = committed_update(&mut s, 1, &d, 10, 3);
+    for (n, f) in [u1, u2, u3].into_iter().enumerate() {
+        assert_eq!(s.page(1, cut(&d, f, s.now(), n as u64)).log.len(), 1);
+    }
+    let live = committed_update(&mut s, 1, &d, 10, 4);
+    // History keeps the newest two cuts; a snapshot carries the newest.
+    let fed = s
+        .register(2, false, &reg(Role::Preview, None, None))
+        .unwrap();
+    assert_eq!(fed.layers[0].checkpoint.as_ref().unwrap().frontier_seq, u3);
+    assert_eq!(
+        fed.layers[0].checkpoint.as_ref().unwrap().state,
+        json!({"n": 2})
+    );
+    s.register(3, false, &reg(Role::Preview, None, None))
+        .unwrap();
+    let refusal = |frontier_seq: u64| HostUp::CheckpointRefused {
+        instance_id: d.instance_id.clone(),
+        generation: d.generation,
+        frontier_seq,
+        reason_code: "restore_refused".into(),
+    };
+    // A forged report (a frontier that page was not fed) changes nothing.
+    assert!(snapshots(&s.page(2, refusal(u1))).is_empty());
+    assert!(
+        snapshots(&s.page(1, refusal(u3))).is_empty(),
+        "the authoritative page was fed no snapshot"
+    );
+    assert_eq!(s.counters.checkpoint_discarded, 0);
+    // The refused newest cut is replaced by the older one, at the SAME snapshot cut (live seqs stay live).
+    let out = s.page(2, refusal(u3));
+    let sent = snapshots(&out);
+    let [(to, snap)] = sent.as_slice() else {
+        panic!("one replacement snapshot");
+    };
+    assert_eq!(*to, 2);
+    assert_eq!(snap.last_seq, fed.last_seq);
+    assert_eq!(snap.layers[0].checkpoint.as_ref().unwrap().frontier_seq, u2);
+    assert_eq!(
+        snap.layers[0]
+            .journal
+            .iter()
+            .map(|e| e.seq)
+            .collect::<Vec<_>>(),
+        vec![u3, live]
+    );
+    assert_eq!(s.counters.checkpoint_discarded, 1);
+    // Repeating the same refusal is counted once per target restore.
+    assert!(snapshots(&s.page(2, refusal(u3))).is_empty());
+    assert_eq!(s.counters.checkpoint_discarded, 1);
+    // Then the load frontier: a timed full replay with no checkpoint.
+    let out = s.page(2, refusal(u2));
+    let sent = snapshots(&out);
+    let [(_, snap)] = sent.as_slice() else {
+        panic!("one replacement snapshot");
+    };
+    assert!(snap.layers[0].checkpoint.is_none());
+    assert_eq!(
+        snap.layers[0]
+            .journal
+            .iter()
+            .map(|e| e.seq)
+            .collect::<Vec<_>>(),
+        vec![u1, u2, u3, live]
+    );
+    assert_eq!(s.counters.checkpoint_discarded, 2);
+    let page = s.pages().into_iter().find(|p| p.conn_id == 2).unwrap();
+    assert_eq!(
+        page.recovery[0].fidelity,
+        crate::recovery::Fidelity::ReplayedTimed
+    );
+    // Nothing older remains: a further report is logged, not acted on.
+    assert!(snapshots(&s.page(2, refusal(u2))).is_empty());
+    assert_eq!(s.counters.checkpoint_discarded, 2);
+    // The other page's stored cuts and the global history are untouched.
+    assert_eq!(
+        s.register(4, false, &reg(Role::Preview, None, None))
+            .unwrap()
+            .layers[0]
+            .checkpoint
+            .as_ref()
+            .unwrap()
+            .frontier_seq,
+        u3
+    );
+    assert!(s.page(3, refusal(u3)).sends.len() == 1);
+}
+
+#[test]
+fn checkpoints_are_requested_every_ten_seconds_or_hundred_actions_and_coalesced() {
+    use std::time::{Duration, Instant};
+    let mut s = ch();
+    active(&mut s, 1);
+    let t0 = Instant::now();
+    let d = designed_load(&mut s, 1, 10);
+    let plain = load(&mut s, 20);
+    s.page(1, result(&plain, plain.seq, None));
+    let requests = |out: &Out| {
+        out.sends
+            .iter()
+            .filter(|(_, m)| matches!(m, HostDown::Checkpoint { .. }))
+            .count()
+    };
+    assert_eq!(
+        requests(&s.schedule_checkpoints(t0 + Duration::from_secs(9))),
+        0
+    );
+    let out = s.schedule_checkpoints(t0 + Duration::from_secs(11));
+    assert_eq!(requests(&out), 1, "declared instance only");
+    assert!(
+        matches!(&out.sends[0].1, HostDown::Checkpoint { instance_id, .. } if *instance_id == d.instance_id)
+    );
+    assert_eq!(
+        requests(&s.schedule_checkpoints(t0 + Duration::from_secs(12))),
+        0,
+        "coalesced"
+    );
+    assert_eq!(
+        requests(&s.schedule_checkpoints(t0 + Duration::from_secs(22))),
+        1,
+        "re-asked at the next interval"
+    );
+    s.page(1, cut(&d, d.seq, s.now(), 1));
+    assert_eq!(
+        requests(&s.schedule_checkpoints(t0 + Duration::from_secs(23))),
+        0
+    );
+    for n in 0..99 {
+        committed_update(&mut s, 1, &d, 10, n);
+    }
+    assert_eq!(
+        requests(&s.schedule_checkpoints(t0 + Duration::from_secs(24))),
+        0,
+        "99 actions since the cut"
+    );
+    committed_update(&mut s, 1, &d, 10, 99);
+    assert_eq!(
+        requests(&s.schedule_checkpoints(t0 + Duration::from_secs(24))),
+        1,
+        "100 actions since the cut"
+    );
+    // No authoritative page: nothing is asked.
+    s.unregister(1);
+    assert_eq!(
+        requests(&s.schedule_checkpoints(t0 + Duration::from_secs(60))),
+        0
+    );
+}
+
+#[test]
+fn checkpoint_history_survives_an_engine_restart_with_the_older_cut() {
+    let dir = std::env::temp_dir().join(format!("np-onair-cp-{}", crate::new_token()));
+    let path = dir.join("shows/dev.onair.jsonl");
+    let (log, thread) = onair::OnAirLog::open(&path).unwrap();
+    let mut t = ch();
+    active(&mut t, 1);
+    let mut all = vec![];
+    let (d, o) = t
+        .dispatch_with_recovery(
+            Command::Load {
+                layer: 10,
+                graphic_url: "/library/x/g.ograf.json".into(),
+                data: Some(json!({"value": 0})),
+                cued: false,
+            },
+            designed(),
+        )
+        .unwrap();
+    all.extend(o.log);
+    all.extend(t.page(1, result(&d, d.seq, None)).log);
+    let mut seqs = vec![];
+    for n in 1..=3u64 {
+        let (u, o) = t
+            .dispatch(Command::Update {
+                target: Target::Layer(10),
+                data: json!({"value": n}),
+                skip_animation: false,
+            })
+            .unwrap();
+        all.extend(o.log);
+        all.extend(t.page(1, result(&d, u.seq, None)).log);
+        all.extend(t.page(1, cut(&d, u.seq, t.now(), n)).log);
+        seqs.push(u.seq);
+    }
+    for r in all {
+        log.append(r);
+    }
+    drop(log);
+    thread.join().unwrap();
+    let back = onair::read(&path).unwrap();
+    assert_eq!(back[0].checkpoint.as_ref().unwrap().frontier_seq, seqs[2]);
+    assert_eq!(
+        back[0]
+            .older_checkpoints
+            .iter()
+            .map(|c| c.frontier_seq)
+            .collect::<Vec<_>>(),
+        vec![seqs[1]]
+    );
+    // A new engine run seeds both cuts: a refusal of the newest falls back to the older one.
+    let mut s = ChannelState::new("1", TimeSource::with_run("run-b".into()));
+    s.seed(back.into_iter().map(|i| (i, designed())).collect());
+    let fed = s
+        .register(2, false, &reg(Role::Preview, None, None))
+        .unwrap();
+    assert_eq!(
+        fed.layers[0].checkpoint.as_ref().unwrap().frontier_seq,
+        seqs[2]
+    );
+    let out = s.page(
+        2,
+        HostUp::CheckpointRefused {
+            instance_id: d.instance_id.clone(),
+            generation: d.generation,
+            frontier_seq: seqs[2],
+            reason_code: "restore_failed".into(),
+        },
+    );
+    assert_eq!(
+        snapshots(&out)[0].1.layers[0]
+            .checkpoint
+            .as_ref()
+            .unwrap()
+            .frontier_seq,
+        seqs[1]
+    );
     let _ = std::fs::remove_dir_all(dir);
 }

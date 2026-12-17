@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "ready": true,
+  "recordingsIntegrated": true,
+  "evidence": "compiled native recordings; exact-head API/native software receipts and physical M2 acceptance are separate",
+  "scenarios": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F4-linked"],
+  "nativeTransfer": {"entry": "native-transfer", "ready": false, "owner": "Caleb", "evidence": "compiled native-controls scenario; required physical M2 no-hang run not yet exercised"},
+  "behaviours": ["grid", "safe-guides", "lock-hide", "font-warning", "coded-locked", "invalid-package", "reference-not-exported"],
+  "pending": ["canonical-evaluation timeline patch hook (R); fixture reference sender/receiver (K, blocked on R)", "native UI and physical NDI/co-load/recovery qualification (Caleb)"]
+}

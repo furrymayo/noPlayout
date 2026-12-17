@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["headline", "elapsed"],
+  "properties": {
+    "headline": { "type": "string", "title": "Headline", "gddType": "single-line", "default": "Home" },
+    "elapsed": { "type": "number", "title": "Elapsed milliseconds", "minimum": 0, "maximum": 120000, "default": 65000 },
+    "enabled": { "type": "boolean", "title": "Running", "default": false },
+    "accent": { "type": "string", "title": "Accent", "gddType": "color-rrggbb", "pattern": "^#[0-9a-f]{6}$", "default": "#123abc" },
+    "picture": { "type": "string", "title": "Picture", "gddType": "file-path/image-path", "default": "assets/9f2d716007711a324942a2702010d33b6c986b3c6614deb09963b99476e8e7e3.png" },
+    "alignment": { "type": "string", "title": "Alignment", "gddType": "select", "enum": ["left", "center", "right"], "gddOptions": { "labels": { "left": "Left", "center": "Center", "right": "Right" } }, "default": "left" },
+    "names": { "type": "array", "title": "Names", "items": { "type": "string", "gddType": "single-line" }, "default": ["Home", "Away"] }
+  }
+}

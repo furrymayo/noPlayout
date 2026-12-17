@@ -8,7 +8,7 @@ use crate::recovery::{CopyRecord, Fidelity, ResolvedDeclaration};
 use crate::time::{SlotClock, TimeSource, Ts};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type ConnId = u64;
 
@@ -140,9 +140,27 @@ struct Inst {
     current_step: Option<u64>,
     at_end: bool,
     checkpoint: Option<CheckpointRec>,
+    /// Older valid cuts, newest first (ADR 0149 §4); with `checkpoint` at most
+    /// [`CHECKPOINT_HISTORY`] records. Compaction here never touches the journal head.
+    older_checkpoints: Vec<CheckpointRec>,
+    /// ADR 0149 §2 scheduling: actions journaled since the last cut or request, when the last
+    /// cut/request happened, and when the current request started waiting (overdue warning).
+    actions_since_cut: u32,
+    cut_clock: std::time::Instant,
+    awaiting_cut_since: Option<std::time::Instant>,
+    overdue_warned: bool,
     recovery: ResolvedDeclaration,
     origin: Option<LoadOrigin>,
 }
+
+/// ADR 0149 §4: how many cuts (newest plus older) the engine keeps per instance.
+pub const CHECKPOINT_HISTORY: usize = 2;
+/// ADR 0149 §3: the largest serialized checkpoint state accepted from a page.
+pub const CHECKPOINT_STATE_MAX_BYTES: usize = 256 * 1024;
+/// ADR 0149 §2: a cut is asked every this long or every this many actions, warned overdue after.
+pub const CHECKPOINT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+pub const CHECKPOINT_ACTIONS: u32 = 100;
+pub const CHECKPOINT_OVERDUE: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Debug)]
 struct Conn {
@@ -161,6 +179,12 @@ struct Conn {
     replay_upto: u64,
     copies: BTreeMap<(String, u64), CopyRecord>,
     diverged: bool,
+    /// Cuts this page reported it could not restore (ADR 0149 §5/§6): `(instance, generation,
+    /// frontier)`. Excluded from this page's snapshots only; the stored records stay.
+    refused: BTreeSet<(String, u64, u64)>,
+    /// The checkpoint frontier each layer of this page's LAST snapshot carried, by `(instance,
+    /// generation)`; a refusal is validated against this, not against free-form text.
+    fed: BTreeMap<(String, u64), u64>,
 }
 
 #[derive(Debug)]
@@ -279,6 +303,17 @@ pub struct Counters {
     pub replay_divergence: u64,
     pub dropped_results: u64,
     pub refused_registrations: u64,
+    /// ADR 0149 §5: a page's validated report that a fed checkpoint could not be restored,
+    /// counted once per target restore attempt.
+    #[serde(default)]
+    pub checkpoint_discarded: u64,
+    /// Test-only observations, enabled by the build-time M5 opt-in and harness mode.
+    #[serde(skip_serializing_if = "m5_observation_disabled")]
+    pub checkpoint_requested: u64,
+    #[serde(skip_serializing_if = "m5_observation_disabled")]
+    pub checkpoint_deferred: u64,
+    #[serde(skip_serializing_if = "m5_observation_disabled")]
+    pub checkpoint_recorded: u64,
 }
 
 /// A read-only view for Health and tests.
@@ -301,6 +336,9 @@ pub struct InstanceView {
     /// Journal seqs left out of every replay: they froze every replica (K3b, §2.13.3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<u64>,
+    /// ADR 0149 §4: the stored cuts' frontiers, newest first (at most [`CHECKPOINT_HISTORY`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoint_frontiers: Vec<u64>,
 }
 
 /// What the playout engine mirrors per channel (M4-D1, ADR 0123 §13): every occupancy with its
@@ -378,6 +416,89 @@ pub struct ChannelState {
     /// live standby may still be running one of these without being behind.
     committed: std::collections::VecDeque<(u64, std::time::Instant)>,
     pub counters: Counters,
+    /// ADR 0149 §2 periodic request interval: [`CHECKPOINT_INTERVAL`] on air; the harness-only
+    /// [`test_checkpoint_interval`] setting changes it for the load-frontier edge tests.
+    checkpoint_interval: std::time::Duration,
+}
+
+/// Build-time opt-in for M5's integration executables. An ordinary release is built without
+/// `NOPLAYOUT_M5_TEST_HOOKS=1`; setting runtime environment variables cannot enable its hooks.
+/// Even an explicitly instrumented binary requires harness mode. No detector/recovery deadline
+/// is affected: the sole control is the periodic checkpoint request interval.
+fn m5_hooks_allowed(build: Option<&str>, harness: bool) -> bool {
+    build == Some("1") && harness
+}
+
+pub fn m5_test_hooks_enabled() -> bool {
+    m5_hooks_allowed(
+        option_env!("NOPLAYOUT_M5_TEST_HOOKS"),
+        crate::channels::harness_mode(),
+    )
+}
+
+fn m5_observation_disabled(_: &u64) -> bool {
+    !m5_test_hooks_enabled()
+}
+
+fn observed_checkpoint_feeds(
+    enabled: bool,
+    fed: &BTreeMap<(String, u64), u64>,
+) -> Vec<CheckpointFeedView> {
+    if !enabled {
+        return Vec::new();
+    }
+    fed.iter()
+        .map(
+            |((instance_id, generation), frontier_seq)| CheckpointFeedView {
+                instance_id: instance_id.clone(),
+                generation: *generation,
+                frontier_seq: *frontier_seq,
+            },
+        )
+        .collect()
+}
+
+/// Test-only periodic checkpoint interval. Ignored unless the binary was explicitly compiled
+/// with `NOPLAYOUT_M5_TEST_HOOKS=1` AND launched in harness mode. Zero/invalid input is ignored.
+pub const ENV_CHECKPOINT_INTERVAL_MS: &str = "NOPLAYOUT_CHECKPOINT_INTERVAL_MS";
+pub fn test_checkpoint_interval() -> Option<std::time::Duration> {
+    if !m5_test_hooks_enabled() {
+        return None;
+    }
+    std::env::var(ENV_CHECKPOINT_INTERVAL_MS)
+        .ok()?
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| *ms > 0)
+        .map(std::time::Duration::from_millis)
+}
+
+#[cfg(test)]
+mod m5_hook_tests {
+    #[test]
+    fn checkpoint_feed_observation_is_exact_and_absent_without_opt_in() {
+        let fed = std::collections::BTreeMap::from([(("probe".into(), 2), 7)]);
+        assert!(super::observed_checkpoint_feeds(false, &fed).is_empty());
+        let observed = super::observed_checkpoint_feeds(true, &fed);
+        assert_eq!(
+            serde_json::to_value(observed).unwrap(),
+            serde_json::json!([
+                {"instanceId":"probe", "generation":2, "frontierSeq":7}
+            ])
+        );
+        assert_eq!(
+            fed[&("probe".into(), 2)],
+            7,
+            "observation never changes selection state"
+        );
+    }
+    #[test]
+    fn checkpoint_hooks_require_build_time_opt_in_and_harness_mode() {
+        assert!(!super::m5_hooks_allowed(None, true));
+        assert!(!super::m5_hooks_allowed(Some("0"), true));
+        assert!(!super::m5_hooks_allowed(Some("1"), false));
+        assert!(super::m5_hooks_allowed(Some("1"), true));
+    }
 }
 
 /// How long a live standby has to report a dispatched seq applied before it counts as behind
@@ -447,7 +568,13 @@ impl ChannelState {
             settled_floor: 0,
             committed: std::collections::VecDeque::new(),
             counters: Counters::default(),
+            checkpoint_interval: test_checkpoint_interval().unwrap_or(CHECKPOINT_INTERVAL),
         }
+    }
+
+    /// The periodic checkpoint request interval this channel runs with (tests).
+    pub fn checkpoint_interval(&self) -> std::time::Duration {
+        self.checkpoint_interval
     }
 
     /// Before children start, rebind every retained load to the page's current format.
@@ -576,6 +703,15 @@ impl ChannelState {
                     .filter(|e| e.entry.quarantined)
                     .map(|e| e.entry.seq)
                     .collect(),
+                checkpoint_frontiers: if m5_test_hooks_enabled() {
+                    i.checkpoint
+                        .iter()
+                        .chain(i.older_checkpoints.iter())
+                        .map(|c| c.frontier_seq)
+                        .collect()
+                } else {
+                    Vec::new()
+                },
             })
             .collect()
     }
@@ -697,6 +833,11 @@ impl ChannelState {
                     current_step,
                     at_end,
                     checkpoint: r.checkpoint,
+                    older_checkpoints: r.older_checkpoints,
+                    actions_since_cut: 0,
+                    cut_clock: std::time::Instant::now(),
+                    awaiting_cut_since: None,
+                    overdue_warned: false,
                     recovery,
                     origin: r.origin,
                 },
@@ -712,11 +853,13 @@ impl ChannelState {
         for conn in conns {
             let snapshot = self.snapshot_upto(cut);
             let copies = self.copies_for(&snapshot);
+            let fed = Self::fed_for(&snapshot);
             if let Some(c) = self.conns.get_mut(&conn) {
                 c.replay_upto = cut;
                 c.synced = None;
                 c.held.clear();
                 c.copies = copies;
+                c.fed = fed;
             }
             out.sends
                 .push((conn, HostDown::Snapshot(Box::new(snapshot))));
@@ -940,6 +1083,7 @@ impl ChannelState {
         };
         let snapshot = self.snapshot_upto(cut);
         let copies = self.copies_for(&snapshot);
+        let fed = Self::fed_for(&snapshot);
         self.conns.insert(
             conn,
             Conn {
@@ -953,9 +1097,26 @@ impl ChannelState {
                 replay_upto: snapshot.last_seq,
                 copies,
                 diverged: false,
+                refused: BTreeSet::new(),
+                fed,
             },
         );
         Ok(snapshot)
+    }
+
+    /// Which checkpoint frontier each layer of `snapshot` carries (ADR 0149 §5: the only cuts a
+    /// page fed it may later refuse).
+    fn fed_for(snapshot: &Snapshot) -> BTreeMap<(String, u64), u64> {
+        snapshot
+            .layers
+            .iter()
+            .chain(snapshot.cued.iter())
+            .filter_map(|l| {
+                l.checkpoint
+                    .as_ref()
+                    .map(|c| ((l.instance_id.clone(), l.generation), c.frontier_seq))
+            })
+            .collect()
     }
 
     /// The per-copy fidelity records a page fed `snapshot` starts with (§2.13.3a): what it
@@ -1050,17 +1211,45 @@ impl ChannelState {
         self.snapshot_upto(self.last_seq)
     }
 
-    /// The channel as of `cut`: instances loaded at or before it and journal entries up to it.
     fn snapshot_upto(&self, cut: u64) -> Snapshot {
+        self.snapshot_for(cut, &BTreeSet::new())
+    }
+
+    /// The newest stored cut of `i` that `refused` does not name (ADR 0149 §6): the newest,
+    /// then the older ones, then none (the load frontier: a timed full replay).
+    fn checkpoint_for<'a>(
+        &self,
+        i: &'a Inst,
+        refused: &BTreeSet<(String, u64, u64)>,
+    ) -> Option<&'a CheckpointRec> {
+        i.checkpoint
+            .iter()
+            .chain(i.older_checkpoints.iter())
+            .find(|c| !refused.contains(&(i.id.clone(), i.generation, c.frontier_seq)))
+    }
+
+    /// The channel as of `cut`: instances loaded at or before it and journal entries up to it,
+    /// each layer carrying its newest cut not in `refused` (one page's refusals, ADR 0149 §6).
+    fn snapshot_for(&self, cut: u64, refused: &BTreeSet<(String, u64, u64)>) -> Snapshot {
         let layer = |i: &Inst| {
-            let frontier = i.checkpoint.as_ref().map_or(0, |c| c.frontier_seq);
+            let checkpoint = self.checkpoint_for(i, refused).cloned();
+            let frontier = checkpoint.as_ref().map_or(0, |c| c.frontier_seq);
             SnapshotLayer {
                 layer: i.layer,
                 instance_id: i.id.clone(),
                 generation: i.generation,
                 graphic_url: i.graphic_url.clone(),
                 data_at_load: i.data_at_load.clone(),
-                render_characteristics: i.render_characteristics.clone(),
+                render_characteristics: {
+                    let value = i.render_characteristics.clone();
+                    #[cfg(noplayout_m5_identity)]
+                    let value = crate::m5_identity::wire::characteristics(
+                        value,
+                        i.load_seq,
+                        checkpoint.as_ref().map(|entry| entry.frontier_seq),
+                    );
+                    value
+                },
                 load_ts: i.load_ts.clone(),
                 journal: i
                     .journal
@@ -1071,7 +1260,7 @@ impl ChannelState {
                         ..e.entry.clone()
                     })
                     .collect(),
-                checkpoint: i.checkpoint.clone(),
+                checkpoint,
             }
         };
         let upto = |i: &&Inst| i.load_seq <= cut;
@@ -1227,6 +1416,11 @@ impl ChannelState {
                         current_step: None,
                         at_end: false,
                         checkpoint: None,
+                        older_checkpoints: vec![],
+                        actions_since_cut: 0,
+                        cut_clock: std::time::Instant::now(),
+                        awaiting_cut_since: None,
+                        overdue_warned: false,
                         recovery,
                         origin,
                     },
@@ -1352,6 +1546,7 @@ impl ChannelState {
                     result: None,
                     synthetic: false,
                 });
+                inst.actions_since_cut = inst.actions_since_cut.saturating_add(1);
                 out.log.push(OnAirRecord::Action {
                     channel: self.channel.clone(),
                     instance_id: id.clone(),
@@ -1484,11 +1679,24 @@ impl ChannelState {
     }
 
     /// Ask the authoritative page for a quiescent checkpoint (declared instances only, §2.13.4).
-    pub fn request_checkpoint(&self, instance_id: &str) -> Out {
+    pub fn request_checkpoint(&mut self, instance_id: &str) -> Out {
+        self.request_checkpoint_at(instance_id, std::time::Instant::now())
+    }
+
+    fn request_checkpoint_at(&mut self, instance_id: &str, now: std::time::Instant) -> Out {
         let mut out = Out::default();
-        if let (Some(c), Some(i)) = (self.authoritative_conn(), self.instances.get(instance_id)) {
+        if let (Some(c), Some(i)) = (
+            self.authoritative_conn(),
+            self.instances.get_mut(instance_id),
+        ) {
             if !i.recovery.declaration.checkpoint() {
                 return out;
+            }
+            i.actions_since_cut = 0;
+            i.cut_clock = now;
+            i.awaiting_cut_since.get_or_insert(now);
+            if m5_test_hooks_enabled() {
+                self.counters.checkpoint_requested += 1;
             }
             out.sends.push((
                 c,
@@ -1499,6 +1707,168 @@ impl ChannelState {
             ));
         }
         out
+    }
+
+    /// ADR 0149 §2: ask each declared, loaded instance for a cut every [`CHECKPOINT_INTERVAL`]
+    /// since its last request or [`CHECKPOINT_ACTIONS`] since its last cut; one request is
+    /// outstanding at a time (the page retries at its own quiescent boundary), re-asked at the
+    /// next interval; a request unanswered for [`CHECKPOINT_OVERDUE`] is warned once. Never
+    /// holds a live action.
+    pub fn schedule_checkpoints(&mut self, now: std::time::Instant) -> Out {
+        let mut out = Out::default();
+        if self.authoritative_conn().is_none() {
+            return out;
+        }
+        let due: Vec<String> = self
+            .instances
+            .values()
+            .filter(|i| i.recovery.declaration.checkpoint() && i.phase == Phase::Loaded)
+            .filter(|i| {
+                i.actions_since_cut >= CHECKPOINT_ACTIONS
+                    || now.saturating_duration_since(i.cut_clock) >= self.checkpoint_interval
+            })
+            .map(|i| i.id.clone())
+            .collect();
+        for id in due {
+            let o = self.request_checkpoint_at(&id, now);
+            out.sends.extend(o.sends);
+        }
+        for i in self.instances.values_mut() {
+            if let Some(since) = i.awaiting_cut_since
+                && !i.overdue_warned
+                && now.saturating_duration_since(since) >= CHECKPOINT_OVERDUE
+            {
+                i.overdue_warned = true;
+                tracing::warn!(
+                    channel = %self.channel, instance = %i.id, generation = i.generation,
+                    "checkpoint overdue: no cut for {} s", CHECKPOINT_OVERDUE.as_secs()
+                );
+            }
+        }
+        out
+    }
+
+    /// ADR 0149 §3: a cut is recorded only when it is the authoritative page's, for a declared
+    /// loaded instance, its frontier is that instance's load or one of its own journaled actions
+    /// with every action of the instance up to it committed, its timestamp lies in the instance's
+    /// life, and its state is bounded. Returns whether it was recorded.
+    fn record_checkpoint(
+        &mut self,
+        instance_id: &str,
+        generation: u64,
+        frontier_seq: u64,
+        cut_ts: Ts,
+        state: Value,
+        out: &mut Out,
+    ) -> bool {
+        let now_us = self.time.now().utc_us;
+        let Some(i) = self
+            .instances
+            .get_mut(instance_id)
+            .filter(|i| i.generation == generation)
+        else {
+            return false;
+        };
+        // ADR 0149 §3: every action of this instance dispatched BEFORE the frontier has a settled
+        // result here (a lower pending call would duplicate or lose effects). The frontier action
+        // itself is attested by the page: on its ordered socket its result precedes the cut.
+        let settled_before = |i: &Inst, seq: u64| {
+            i.journal
+                .iter()
+                .filter(|e| e.entry.seq < seq)
+                .all(|e| e.result.is_some() || e.entry.quarantined)
+        };
+        let own_frontier =
+            frontier_seq == i.load_seq || i.journal.iter().any(|e| e.entry.seq == frontier_seq);
+        let bounded = serde_json::to_vec(&state)
+            .map(|b| b.len() <= CHECKPOINT_STATE_MAX_BYTES)
+            .unwrap_or(false);
+        if !(i.recovery.declaration.checkpoint()
+            && i.phase != Phase::LoadFailed
+            && own_frontier
+            && settled_before(i, frontier_seq)
+            && cut_ts.utc_us >= i.load_ts.utc_us
+            && cut_ts.utc_us <= now_us + 5_000_000
+            && bounded)
+        {
+            tracing::warn!(
+                channel = %self.channel, instance = %instance_id, generation, frontier_seq,
+                "checkpoint refused: not a settled cut of this instance"
+            );
+            return false;
+        }
+        let cp = CheckpointRec {
+            state,
+            frontier_seq,
+            cut_ts,
+        };
+        if let Some(newest) = i.checkpoint.replace(cp.clone()) {
+            i.older_checkpoints.insert(0, newest);
+            i.older_checkpoints.truncate(CHECKPOINT_HISTORY - 1);
+        }
+        // The interval runs from the last REQUEST (a cut only follows one, so this asks at least
+        // every CHECKPOINT_INTERVAL after a cut); the action count runs from the cut itself.
+        i.actions_since_cut = 0;
+        i.awaiting_cut_since = None;
+        i.overdue_warned = false;
+        if m5_test_hooks_enabled() {
+            self.counters.checkpoint_recorded += 1;
+        }
+        out.log.push(OnAirRecord::Checkpoint {
+            channel: self.channel.clone(),
+            instance_id: instance_id.to_owned(),
+            generation,
+            checkpoint: cp,
+        });
+        true
+    }
+
+    /// ADR 0149 §5/§6: a page's report that it could not restore a fed cut. Valid only when it
+    /// names exactly the cut this connection's snapshot carried; then that cut is excluded for
+    /// THIS page, counted once, and the page gets the same snapshot cut again with the next older
+    /// checkpoint, or none (the load frontier). Stored records and other pages are untouched.
+    fn refuse_checkpoint(
+        &mut self,
+        conn: ConnId,
+        instance_id: &str,
+        generation: u64,
+        frontier_seq: u64,
+        reason_code: &str,
+        out: &mut Out,
+    ) {
+        let fed = self
+            .conns
+            .get(&conn)
+            .and_then(|c| c.fed.get(&(instance_id.to_owned(), generation)).copied());
+        if fed != Some(frontier_seq) {
+            tracing::warn!(
+                channel = %self.channel, conn, instance = %instance_id, generation, frontier_seq,
+                reason_code, "checkpoint refusal ignored: not the cut this page was fed"
+            );
+            return;
+        }
+        self.counters.checkpoint_discarded += 1;
+        tracing::warn!(
+            channel = %self.channel, conn, instance = %instance_id, generation, frontier_seq,
+            reason_code, "checkpoint discarded for this page; sending the next older cut"
+        );
+        let Some(c) = self.conns.get_mut(&conn) else {
+            return;
+        };
+        c.refused
+            .insert((instance_id.to_owned(), generation, frontier_seq));
+        let cut = c.replay_upto;
+        let refused = c.refused.clone();
+        let snapshot = self.snapshot_for(cut, &refused);
+        let copies = self.copies_for(&snapshot);
+        let fed = Self::fed_for(&snapshot);
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.copies = copies;
+            c.fed = fed;
+            c.synced = None;
+        }
+        out.sends
+            .push((conn, HostDown::Snapshot(Box::new(snapshot))));
     }
 
     // ---- page messages ----
@@ -1537,7 +1907,11 @@ impl ChannelState {
             HostUp::PageError { text } => {
                 tracing::warn!(channel = %self.channel, ?role, "page error: {text}");
             }
-            HostUp::CheckpointDeferred { .. } => {}
+            HostUp::CheckpointDeferred { .. } => {
+                if authoritative && m5_test_hooks_enabled() {
+                    self.counters.checkpoint_deferred += 1;
+                }
+            }
             HostUp::CheckpointResult {
                 instance_id,
                 generation,
@@ -1548,25 +1922,29 @@ impl ChannelState {
                 if !authoritative {
                     return out;
                 }
-                if let Some(i) = self.instances.get_mut(&instance_id)
-                    && i.generation == generation
-                    && i.recovery.declaration.checkpoint()
-                    && frontier_seq <= self.last_seq
-                    && frontier_seq >= i.load_seq
-                {
-                    let cp = CheckpointRec {
-                        state,
-                        frontier_seq,
-                        cut_ts,
-                    };
-                    i.checkpoint = Some(cp.clone());
-                    out.log.push(OnAirRecord::Checkpoint {
-                        channel: self.channel.clone(),
-                        instance_id,
-                        generation,
-                        checkpoint: cp,
-                    });
-                }
+                self.record_checkpoint(
+                    &instance_id,
+                    generation,
+                    frontier_seq,
+                    cut_ts,
+                    state,
+                    &mut out,
+                );
+            }
+            HostUp::CheckpointRefused {
+                instance_id,
+                generation,
+                frontier_seq,
+                reason_code,
+            } => {
+                self.refuse_checkpoint(
+                    conn,
+                    &instance_id,
+                    generation,
+                    frontier_seq,
+                    &reason_code,
+                    &mut out,
+                );
             }
             HostUp::Result(r) => {
                 let before = (
@@ -1774,6 +2152,7 @@ impl ChannelState {
                 outstanding: c.progress.as_ref().map(|p| p.1.clone()),
                 beat_age_ms: c.beat_at.elapsed().as_millis() as u64,
                 held: c.held.len(),
+                checkpoint_feeds: observed_checkpoint_feeds(m5_test_hooks_enabled(), &c.fed),
             })
             .collect()
     }
@@ -1819,6 +2198,15 @@ fn lost(seq: u64, instance_id: String, generation: u64) -> PageResult {
     }
 }
 
+/// Read-only observation of the existing refusal-validation map, not a new recovery record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckpointFeedView {
+    pub instance_id: String,
+    pub generation: u64,
+    pub frontier_seq: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageView {
@@ -1844,4 +2232,7 @@ pub struct PageView {
     pub beat_age_ms: u64,
     /// A standby program page's results kept for promotion (pruned as the active commits).
     pub held: usize,
+    /// LAST snapshot's actual checkpoint identities. Omitted without the build/harness opt-in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checkpoint_feeds: Vec<CheckpointFeedView>,
 }

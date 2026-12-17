@@ -60,6 +60,9 @@ impl ChannelGate for FakeGate {
 #[derive(Default)]
 pub struct MapGraphics {
     pub by_hash: Mutex<HashMap<String, ResolvedGraphic>>,
+    /// Stands for the library's persisted publication markers (ADR 0146 §4): what a Save
+    /// wrote, as a freshly started actor would read it.
+    pub published: Mutex<HashMap<uuid::Uuid, String>>,
 }
 impl MapGraphics {
     pub fn add(&self, hash: &str, manifest: Value) -> ResolvedGraphic {
@@ -71,8 +74,15 @@ impl MapGraphics {
         self.by_hash.lock().unwrap().insert(hash.into(), g.clone());
         g
     }
+    /// A persisted publication: visible to any actor, including one started later.
+    pub fn publish(&self, graphic: uuid::Uuid, hash: &str) {
+        self.published.lock().unwrap().insert(graphic, hash.into());
+    }
 }
 impl GraphicSource for MapGraphics {
+    fn published_version(&self, graphic: uuid::Uuid) -> Option<String> {
+        self.published.lock().unwrap().get(&graphic).cloned()
+    }
     fn resolve(&self, graphic: &GraphicRef) -> Result<ResolvedGraphic, GraphicError> {
         self.by_hash
             .lock()

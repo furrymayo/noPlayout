@@ -295,6 +295,9 @@ pub enum ChangeKind {
     Undo,
     Redo,
     StoredOnAir,
+    /// An item's graphic re-pinned to the editor's newest published version (ADR 0146 §4);
+    /// outside rundown history, data and target untouched.
+    VersionResolved,
     Noop,
 }
 
@@ -546,6 +549,32 @@ impl Rundown {
             order_changed: false,
             take_id_remap: vec![],
         }
+    }
+
+    /// Re-pin `item`'s graphic to `version_hash`, the editor's newest publication of the same
+    /// stable graphic (ADR 0146 §4). Outside rundown history like `store_on_air`: an undo
+    /// never resurrects a stale version, and the next TAKE resolves again anyway. The actor
+    /// marks autosave dirty and emits the `show` event with the returned change.
+    pub fn store_graphic_version(&mut self, item: Uuid, version_hash: &str) -> Change {
+        let mut change = Change {
+            revision: self.revision,
+            kind: ChangeKind::Noop,
+            affected_items: vec![],
+            inserted_items: vec![],
+            removed_items: vec![],
+            order_changed: false,
+            take_id_remap: vec![],
+        };
+        if let Some(existing) = self.document.items.iter_mut().find(|i| i.id == item)
+            && existing.graphic.version_hash != version_hash
+        {
+            Arc::make_mut(existing).graphic.version_hash = version_hash.to_owned();
+            self.revision += 1;
+            change.revision = self.revision;
+            change.kind = ChangeKind::VersionResolved;
+            change.affected_items.push(item);
+        }
+        change
     }
 
     /// Persist variable state outside rundown history and revision (ADR 0171).

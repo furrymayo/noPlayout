@@ -227,7 +227,19 @@ function defaultConnect(url: string): SocketLike {
   return new WebSocket(url) as unknown as SocketLike;
 }
 
-const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings', 'channels', 'heartbeat', 'variableChanged', 'variableDeleted', 'variables']);
+const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings', 'channels', 'heartbeat', 'variableChanged', 'variableDeleted', 'variables', 'editorDocument', 'editorLibrary', 'editorPreview']);
+
+// Narrow additive registration: no second event connection and no playout mutations.
+import { isEditorEvent } from '../edit/model/events';
+import type { EditorEvent } from '../../shared/editor-api';
+const editorListeners = new Set<(event: EditorEvent) => void>();
+export function subscribeEditorEvents(listener: (event: EditorEvent) => void): () => void {
+  editorListeners.add(listener); return () => { editorListeners.delete(listener); };
+}
+export function notifyEditorEvent(frame: EventFrame): void {
+  if (!isEditorEvent(frame)) return;
+  for (const listener of editorListeners) listener(frame);
+}
 
 /** A text frame → `EventFrame`, or `null` for anything that is not one. */
 export function parseFrame(data: unknown): EventFrame | null {

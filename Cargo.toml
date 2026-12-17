@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["third_party/rfd-0.17.2"]
 members = [
     "crates/noplayout-core",
     "crates/noplayout-renderer",
@@ -51,6 +52,8 @@ grafton-ndi = { version = "=3.0.0", default-features = false }
 tauri = { version = "=2.12.7" }
 tauri-build = { version = "=2.7.6" }
 tauri-plugin-single-instance = { version = "=2.5.5" }
+# D12 folder picker only; no Tauri filesystem/shell plugin or capabilities.
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
 
 # HTTP / API (engine)
 axum = { version = "=0.8.9", features = ["ws", "macros", "json", "query", "multipart"] }
@@ -123,3 +126,6 @@ dbg_macro = "warn"
 
 [profile.release]
 debug = "line-tables-only"
+
+[patch.crates-io]
+rfd = { path = "third_party/rfd-0.17.2" }
