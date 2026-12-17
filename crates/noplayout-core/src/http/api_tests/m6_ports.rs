@@ -115,6 +115,9 @@ async fn held_api_socket_reports_the_conflict_over_private_http_and_put_repairs_
     assert_eq!(r.body["listener"]["state"], "listening");
     assert_eq!(r.body["listener"]["port"], fixed);
     assert_eq!(settings.snapshot().document.server.port, fixed);
+    // Forget the lent slot while its socket is still owned; otherwise a later port-0
+    // reservation could pick this released number and meet stale registry metadata.
+    crate::test_ports::release(port);
     drop(holder);
     settings.close().await;
     stop.notify_one();
