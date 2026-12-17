@@ -896,9 +896,24 @@ impl HealthState {
 
     /// The RossTalk listener publishes its block here on every change (M4-R).
     pub fn publish_rosstalk(&self, v: RossTalkHealth) {
-        match self.rosstalk.write() {
-            Ok(mut p) => *p = Some(v),
-            Err(p) => *p.into_inner() = Some(v),
+        // UI.md §4/§6: a startup port conflict belongs to the engine event ring. The UI
+        // prefers that ring over its session-derived events, so publishing only the status
+        // hid RossTalk failures from Health's log. Counter-only publishes must not repeat it.
+        let failure = {
+            let mut current = self.rosstalk.write().unwrap_or_else(|p| p.into_inner());
+            let changed = current.as_ref().is_none_or(|old| {
+                old.state != v.state || old.port != v.port || old.reason != v.reason
+            });
+            let failure = if changed && v.state == "failed" {
+                v.reason.clone()
+            } else {
+                None
+            };
+            *current = Some(v);
+            failure
+        };
+        if let Some(reason) = failure {
+            self.event(EventTone::Error, reason);
         }
     }
 

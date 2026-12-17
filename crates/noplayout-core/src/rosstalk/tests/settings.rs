@@ -292,6 +292,14 @@ async fn startup_with_the_port_taken_reports_failed_and_a_later_free_port_recove
         hb.reason.as_deref(),
         Some(format!("Port {} is in use by another program.", doc.rosstalk.port).as_str())
     );
+    let reason = hb.reason.as_deref().unwrap();
+    let events = health.snapshot().events;
+    assert!(
+        events
+            .iter()
+            .any(|e| e.text == reason && e.tone == crate::health::EventTone::Error),
+        "startup conflict must be in the engine ring, not only the UI's fallback ring: {events:?}"
+    );
     drop(taken);
     let rev = h.snapshot().rev;
     let mut moved = h.snapshot().document;
