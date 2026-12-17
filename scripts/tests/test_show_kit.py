@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/lib"))
@@ -366,7 +366,9 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
             status = self.write_status(tmp, driver.watch_clock_ns() - 2_500_000_000,
                                        [{"name": n, "found": True, "ageMs": 900, "frames": 10} for n in ("Main", "Board")])
-            with patch.object(driver, "NDI_WATCH", (None, status)):
+            state = {"spawnMono": time.monotonic(), "spawnClockNs": driver.watch_clock_ns(),
+                     "foundAnySource": False}
+            with patch.object(driver, "NDI_WATCH", (Mock(poll=lambda: None), status, state)):
                 with self.assertRaisesRegex(driver.Failure, "stopped reporting"):
                     driver.check_ndi(Api(), require=True, wait=0)
 
