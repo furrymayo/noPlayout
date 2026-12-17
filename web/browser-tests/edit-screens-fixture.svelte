@@ -119,6 +119,8 @@
       calls.push({method:command});
       if(command==='reveal_editor_resource')throw {code:'revealTimeout'};
       if(command==='export_to_folder'){
+        if(mode==='s10-native-cancelled')return 'cancelled';
+        if(mode==='s10-native-dismissed')return 'dismissed';
         if(mode==='s10-native-error')throw {code:'write'};
         if(mode==='s10-native-saving')for(const listener of listeners)listener({payload:{requestId:String(args.requestId),phase:'writing',budgetMs:124000}});
         return new Promise(()=>{});

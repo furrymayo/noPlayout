@@ -42,10 +42,10 @@ export const wording_needed = {
   nativeUnavailable: "Saving to a folder isn't working right now. Try exporting again.",
   nativeName: "This file name can't be used, or the package is over the size limit. Try a different file name and export again.",
   nativeArchive: "The package couldn't be unpacked into a folder. Nothing was saved. Try exporting again, or turn on Zip.",
-  nativeMacOnly: 'Saving straight to a folder is available on macOS only. On this computer, use Zip.',
-  // D16 provisional additions: Usopp t_dd18dcb0; not approved by capability approval.
-  nativePickerUnavailable: 'The folder picker is unavailable. Bring Edit to the front, then try again.',
-  nativePickerFailed: 'The folder picker failed. Try exporting again.',
+  // Usopp design-final, m5-wording §13 / t_dd18dcb0 (2026-12-16).
+  // Capability/picker approved; these strings were not individually Caleb-signed.
+  nativePickerUnavailable: "The folder picker couldn't open on the Edit window. Make sure Edit is showing and has no other dialog open, then try again.",
+  nativePickerFailed: "The folder picker didn't work this time. Nothing was saved. Try exporting again, or turn on Zip.",
   nativeFolderPlatforms: 'Saving straight to a folder is available on macOS and Windows. On this computer, use Zip.',
   nativeRevealTitle: "Couldn't show file location",
   nativeRevealMissing: "This graphic's files couldn't be found in the library.",

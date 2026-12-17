@@ -386,7 +386,9 @@ Switch triggers to option 2 (native platform adapter), recorded by Rayleigh:
 - (c) an rfd upgrade the patch can't follow cleanly.
 
 If a trigger fires, the adapter needs its own unsafe/platform design review
-before build. Review rounds on the patch so far: **0**. A preflight prerequisite
+before build. Review rework rounds on the patch so far: **1** (R1/R2, maximum two).
+ADR 0188 records removal of the two-second closer expiry, pre-reserved fail-closed
+closer startup and the actual visible/early/late-Show Windows controls. A preflight prerequisite
 block is not a review rework round or evidence that a switch trigger fired.
 
 The vendored package stays outside workspace members. Its tests must select its
@@ -414,9 +416,12 @@ Retain the six M2 dry-run steps above. Add:
    responsive. In a separate fresh run exit the app while Choosing; verify native
    picker teardown and no abandoned child/task affecting the next launch. These
    are real AppKit/dismissal checks, not substituted with the typed-value seam.
-8. On Caleb's Windows bench PC: native folder export → Cancel → pick → exists →
+8. On Caleb's Windows bench PC: native folder export → Cancel (also test Esc) → pick → exists →
    close Edit while picker open → dialog closes, app stays responsive. Observe the
    existing native export controls and distinct named failures; keep the chosen
    output untouched on exists and capture cancellation/dismissal lifecycle logs.
+   Both Cancelled (including Esc) and Dismissed must return to idle, clear the
+   choosing caption and show no alert. Design-final copy is m5-wording §13,
+   not a claim of individually Caleb-signed strings.
    The required Windows CI owner-window/dismissal test is additional evidence,
    not a replacement for this operator/Playout/engine responsiveness check.

@@ -43,10 +43,24 @@ struct Shared {
     >,
     #[cfg(target_os = "windows")]
     thread_id: std::sync::atomic::AtomicU32,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", test))]
     helper: Mutex<Option<std::thread::JoinHandle<()>>>,
+    #[cfg(any(target_os = "windows", test))]
+    closer_wake: std::sync::Condvar,
     #[cfg(target_os = "windows")]
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+    #[cfg(all(target_os = "windows", test))]
+    before_check: Option<Arc<windows_tests::Gate>>,
+    #[cfg(all(target_os = "windows", test))]
+    before_show: Option<Arc<windows_tests::Gate>>,
+    #[cfg(all(target_os = "windows", test))]
+    expected_owner: usize,
+    #[cfg(all(target_os = "windows", test))]
+    observed_visible: std::sync::atomic::AtomicBool,
+    #[cfg(all(target_os = "windows", test))]
+    observed_owner: std::sync::atomic::AtomicBool,
+    #[cfg(all(target_os = "windows", test))]
+    closer_tick_observed: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     synthetic: bool,
 }
@@ -59,10 +73,24 @@ impl Shared {
             panel: Mutex::new(None),
             #[cfg(target_os = "windows")]
             thread_id: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", test))]
             helper: Mutex::new(None),
+            #[cfg(any(target_os = "windows", test))]
+            closer_wake: std::sync::Condvar::new(),
             #[cfg(target_os = "windows")]
             worker: Mutex::new(None),
+            #[cfg(all(target_os = "windows", test))]
+            before_check: None,
+            #[cfg(all(target_os = "windows", test))]
+            before_show: None,
+            #[cfg(all(target_os = "windows", test))]
+            expected_owner: 0,
+            #[cfg(all(target_os = "windows", test))]
+            observed_visible: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(all(target_os = "windows", test))]
+            observed_owner: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(all(target_os = "windows", test))]
+            closer_tick_observed: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             synthetic: false,
         }
@@ -73,12 +101,14 @@ impl Shared {
     fn finish(&self) -> bool {
         let _dispatch = self.dispatch.lock().unwrap();
         let requested = self.phase.swap(2, Ordering::AcqRel) == 1;
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", test))]
+        self.closer_wake.notify_all();
+        #[cfg(any(target_os = "windows", test))]
         let helper = self.helper.lock().unwrap().take();
         drop(_dispatch);
         // Keep the dialog thread id alive until the closer can no longer enumerate
         // it: a recycled thread id must never receive a late WM_CLOSE.
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", test))]
         if let Some(helper) = helper {
             let _ = helper.join();
         }
@@ -101,6 +131,8 @@ impl DismissHandle {
         {
             return false;
         }
+        #[cfg(any(target_os = "windows", test))]
+        self.state.closer_wake.notify_all();
         #[cfg(test)]
         if self.state.synthetic {
             return true;
@@ -121,6 +153,18 @@ impl AsyncFileDialog {
         ),
         PickError,
     > {
+        self.controlled_with_state(Arc::new(Shared::new()))
+    }
+    fn controlled_with_state(
+        self,
+        state: Arc<Shared>,
+    ) -> Result<
+        (
+            DismissHandle,
+            impl Future<Output = Result<PickOutcome, PickError>> + Send,
+        ),
+        PickError,
+    > {
         use raw_window_handle::RawWindowHandle;
         let valid = match self.file_dialog.parent {
             #[cfg(target_os = "macos")]
@@ -132,7 +176,6 @@ impl AsyncFileDialog {
         if !valid {
             return Err(PickError::new(PickErrorKind::NoParent, "parent", None));
         }
-        let state = Arc::new(Shared::new());
         let handle = DismissHandle {
             state: state.clone(),
         };
@@ -338,6 +381,27 @@ fn start(
     tx: crate::oneshot::Sender<Result<PickOutcome, PickError>>,
 ) -> Result<(), PickError> {
     use crate::backend::win_cid::{file_dialog::dialog_ffi::IDialog, utils::init_com};
+    let closer_state = state.clone();
+    // Fail before spawning the worker if no closer can be reserved. No new API or
+    // error kind: retain the existing ThreadLost/spawn result and optional OS code.
+    install_closer(
+        state.clone(),
+        move || {
+            #[cfg(test)]
+            closer_state
+                .closer_tick_observed
+                .store(true, Ordering::Release);
+            let tid = closer_state.thread_id.load(Ordering::Acquire);
+            if tid != 0 {
+                post_close_windows(tid, &closer_state);
+            }
+        },
+        |work| {
+            std::thread::Builder::new()
+                .name("rfd_controlled_dismiss".into())
+                .spawn(work)
+        },
+    )?;
     let worker_state = state.clone();
     let worker = std::thread::Builder::new()
         .name("rfd_controlled_folder".into())
@@ -355,12 +419,20 @@ fn start(
                 Ordering::Release,
             );
             let result = init_com(|| {
+                #[cfg(test)]
+                if let Some(gate) = &worker_state.before_check {
+                    gate.wait();
+                }
                 if worker_state.requested() {
                     return Ok(PickOutcome::Dismissed);
                 }
                 let dialog = IDialog::build_controlled_folder(&opt)?;
                 if worker_state.requested() {
                     return Ok(PickOutcome::Dismissed);
+                }
+                #[cfg(test)]
+                if let Some(gate) = &worker_state.before_show {
+                    gate.wait();
                 }
                 if let Err(hr) = dialog.show() {
                     return classify_show(i64::from(hr), worker_state.requested());
@@ -379,12 +451,23 @@ fn start(
             drop(done); // also protects panic paths; helper ended before thread-id reuse
             let _ = tx.send(result);
         })
-        .map_err(|_| PickError::new(PickErrorKind::ThreadLost, "spawn", None))?;
+        .map_err(|error| {
+            state.finish();
+            PickError::new(
+                PickErrorKind::ThreadLost,
+                "spawn",
+                error.raw_os_error().map(i64::from),
+            )
+        })?;
     *state.worker.lock().unwrap() = Some(worker);
     Ok(())
 }
 #[cfg(target_os = "windows")]
-fn request_dismiss(state: Arc<Shared>) {
+fn request_dismiss(_state: Arc<Shared>) {
+    // dismiss() already awakened the pre-reserved closer under dispatch.
+}
+#[cfg(target_os = "windows")]
+fn post_close_windows(tid: u32, state: &Shared) {
     use windows_sys::{
         core::BOOL,
         Win32::{
@@ -397,37 +480,168 @@ fn request_dismiss(state: Arc<Shared>) {
         // dialog thread; visibility is queried and closure is posted, never sent.
         unsafe {
             if IsWindowVisible(hwnd) != 0 {
+                #[cfg(test)]
+                {
+                    // SAFETY: synchronous EnumThreadWindows borrows live Shared
+                    // for this callback only; no pointer escapes enumeration.
+                    let state = &*(_data as *const Shared);
+                    state.observed_visible.store(true, Ordering::Release);
+                    state.observed_owner.fetch_or(
+                        windows_sys::Win32::UI::WindowsAndMessaging::GetWindow(
+                            hwnd,
+                            windows_sys::Win32::UI::WindowsAndMessaging::GW_OWNER,
+                        ) as usize
+                            == state.expected_owner,
+                        Ordering::AcqRel,
+                    );
+                }
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
         }
         1
     }
-    let shared = state.clone();
-    let helper = std::thread::Builder::new()
-        .name("rfd_controlled_dismiss".into())
-        .spawn(move || {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while shared.requested() && std::time::Instant::now() < deadline {
-                let tid = shared.thread_id.load(Ordering::Acquire);
-                if tid != 0 {
-                    // SAFETY: this is the recorded dialog thread only. Its Done guard
-                    // joins this helper before exit, preventing recycled-id targeting.
-                    unsafe {
-                        EnumThreadWindows(tid, Some(close), 0);
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-        });
-    match helper {
-        Ok(helper) => *state.helper.lock().unwrap() = Some(helper),
-        Err(_) => log::error!("rfd controlled dismiss helper failed to start"),
+    // SAFETY: tid belongs to the owned worker; finish joins its closer before
+    // worker exit, so the id cannot be recycled during enumeration.
+    unsafe {
+        EnumThreadWindows(tid, Some(close), state as *const Shared as LPARAM);
     }
 }
+
+#[cfg(any(target_os = "windows", test))]
+fn install_closer(
+    state: Arc<Shared>,
+    tick: impl FnMut() + Send + 'static,
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
+) -> Result<(), PickError> {
+    let shared = state.clone();
+    let helper = spawn(Box::new(move || closer_loop(&shared, tick))).map_err(|error| {
+        PickError::new(
+            PickErrorKind::ThreadLost,
+            "spawn",
+            error.raw_os_error().map(i64::from),
+        )
+    })?;
+    *state.helper.lock().unwrap() = Some(helper);
+    Ok(())
+}
+
+// Shared by the actual Windows closer and portable lifetime regression.
+#[cfg(any(target_os = "windows", test))]
+fn closer_loop(state: &Shared, mut tick: impl FnMut()) {
+    let mut dispatch = state.dispatch.lock().unwrap();
+    while state.phase.load(Ordering::Acquire) != 2 {
+        if !state.requested() {
+            dispatch = state.closer_wake.wait(dispatch).unwrap();
+            continue;
+        }
+        drop(dispatch);
+        tick();
+        dispatch = state.dispatch.lock().unwrap();
+        if state.requested() {
+            dispatch = state
+                .closer_wake
+                .wait_timeout(dispatch, std::time::Duration::from_millis(50))
+                .unwrap()
+                .0;
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[path = "controlled_windows_tests.rs"]
+mod windows_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn closer_spawn_failure_is_a_typed_refusal_before_a_worker_can_start() {
+        let state = Arc::new(Shared::new());
+        let result = install_closer(
+            state.clone(),
+            || panic!("no closer may run"),
+            |_| Err(std::io::Error::from_raw_os_error(8)),
+        );
+        assert_eq!(
+            result,
+            Err(PickError::new(PickErrorKind::ThreadLost, "spawn", Some(8)))
+        );
+        assert!(state.helper.lock().unwrap().is_none());
+        assert!(!state.requested());
+    }
+    #[test]
+    fn reserved_closer_waits_for_request_and_finish_joins_it() {
+        let mut raw = Shared::new();
+        raw.synthetic = true;
+        let state = Arc::new(raw);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let mut first = true;
+        install_closer(
+            state.clone(),
+            move || {
+                if first {
+                    tx.send(()).unwrap();
+                    first = false;
+                }
+            },
+            |work| std::thread::Builder::new().spawn(work),
+        )
+        .unwrap();
+        assert!(rx.try_recv().is_err());
+        assert!(DismissHandle {
+            state: state.clone()
+        }
+        .dismiss());
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert!(state.finish());
+        assert!(state.helper.lock().unwrap().is_none());
+        assert!(!DismissHandle { state }.dismiss());
+    }
+    #[test]
+    fn accepted_dismissal_outlives_a_barrier_held_past_the_old_two_seconds() {
+        let mut raw = Shared::new();
+        raw.synthetic = true;
+        let state = Arc::new(raw);
+        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+        let worker_state = state.clone();
+        let worker = std::thread::spawn(move || {
+            assert!(!worker_state.requested());
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        entered_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(DismissHandle {
+            state: state.clone()
+        }
+        .dismiss());
+        let closer_state = state.clone();
+        let (tick_tx, tick_rx) = std::sync::mpsc::sync_channel(1);
+        let closer = std::thread::spawn(move || {
+            let mut first = true;
+            closer_loop(&closer_state, || {
+                if first {
+                    tick_tx.send(()).unwrap();
+                    first = false;
+                }
+            });
+        });
+        tick_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2300));
+        let stopped_while_requested = closer.is_finished();
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+        state.finish();
+        closer.join().unwrap();
+        assert!(
+            !stopped_while_requested,
+            "accepted dismissal lost its closer before late Show"
+        );
+    }
     #[test]
     fn no_parent_is_synchronous_and_never_reaches_a_platform_start() {
         let result = AsyncFileDialog::new().pick_folder_controlled();
@@ -542,119 +756,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn real_windows_owner_dismisses_and_dialog_thread_ends() {
-        use raw_window_handle::{
-            DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle,
-            Win32WindowHandle, WindowHandle,
-        };
-        use std::{
-            future::Future,
-            task::{Context, Poll, Waker},
-            time::{Duration, Instant},
-        };
-        use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
-        struct Owner(HWND);
-        impl HasWindowHandle for Owner {
-            fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-                let raw =
-                    Win32WindowHandle::new(std::num::NonZeroIsize::new(self.0 as isize).unwrap());
-                // SAFETY: this test owns the live HWND and does not destroy it until
-                // both the controlled future and its dialog thread have completed.
-                Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(raw)) })
-            }
-        }
-        impl HasDisplayHandle for Owner {
-            fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-                Ok(DisplayHandle::windows())
-            }
-        }
-        impl Drop for Owner {
-            fn drop(&mut self) {
-                // SAFETY: HWND was created on this test thread and is destroyed once
-                // after all borrowed picker ownership has ended.
-                unsafe {
-                    DestroyWindow(self.0);
-                }
-            }
-        }
-        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
-        let title: Vec<u16> = "rfd controlled owner test\0".encode_utf16().collect();
-        // SAFETY: STATIC is a system class (no registration/HINSTANCE required),
-        // strings are NUL-terminated and all optional pointer arguments are null.
-        let owner = Owner(unsafe {
-            CreateWindowExW(
-                0,
-                class.as_ptr(),
-                title.as_ptr(),
-                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                0,
-                0,
-                320,
-                240,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
-            )
-        });
-        assert!(!owner.0.is_null(), "CreateWindowExW failed");
-        let (handle, future) = AsyncFileDialog::new()
-            .set_parent(&owner)
-            .pick_folder_controlled()
-            .unwrap();
-        let start = Instant::now();
-        let deadline = start + Duration::from_secs(10);
-        let mut asked = false;
-        let mut future = std::pin::pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-        loop {
-            if !asked && start.elapsed() >= Duration::from_millis(500) {
-                assert!(handle.dismiss());
-                asked = true;
-            }
-            match future.as_mut().poll(&mut context) {
-                Poll::Ready(result) => {
-                    assert!(asked);
-                    assert!(matches!(result, Ok(PickOutcome::Dismissed)));
-                    break;
-                }
-                Poll::Pending => {}
-            }
-            assert!(
-                Instant::now() < deadline,
-                "controlled Windows dialog did not dismiss within 10s"
-            );
-            // SAFETY: this is the owner thread's message queue. Pumping it keeps
-            // native owner activation/disable messages responsive while Show runs.
-            unsafe {
-                let mut message: MSG = std::mem::zeroed();
-                while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        while !handle
-            .state
-            .worker
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .is_finished()
-        {
-            assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        handle
-            .state
-            .worker
-            .lock()
-            .unwrap()
-            .take()
-            .unwrap()
-            .join()
-            .unwrap();
-        assert!(!handle.dismiss());
+        super::windows_tests::run_visible();
     }
 }
