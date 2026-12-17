@@ -22,7 +22,11 @@ the existing renderer bundle. It creates `noPlayout.app` directly:
 - `Contents/Frameworks/noplayout-renderer.app`: the existing CEF bundle,
   framework and all five helpers. The engine recognizes `Contents/MacOS`
   and resolves its renderer through its parent's Frameworks directory;
-  development/kit sibling lookup remains unchanged.
+  development/kit sibling lookup remains unchanged. CEF initialization explicitly
+  sets `main_bundle_path` and `framework_dir_path` to the renderer's own bundle:
+  CEF defaults target the outermost app (the Tauri shell), which otherwise
+  traps before Hello when the signed renderer is nested. A signed standalone
+  copy and an explicit-path probe both passed, isolating the default-path issue.
 - `Contents/Resources/host`: the fresh built host runtime. The same bundled
   engine resolves this location, retaining its explicit override and dev path.
 - `Contents/Resources/licenses`: LICENSE, append-only NOTICE, scoped NDI
