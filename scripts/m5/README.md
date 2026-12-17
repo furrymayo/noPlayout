@@ -1,6 +1,18 @@
 M5 acceptance tooling
 
-Status: tooling is partial. No KIT READY. No M2/NDI/CEF acceptance is claimed.
+Status (D16 round 1 integration, 2026-12-16): software integration and physical
+acceptance are separate. Source integration is available; current-head local gates
+and CI belong to the integration handoff, not a physical PASS. No new KIT READY
+claim: K must rebuild/revalidate exact-head software receipts before a new isolated
+kit is authorized. AppKit/M2, Windows bench and other physical rows remain
+PENDING(Caleb); independent cross-vendor review remains queued.
+
+The already-staged 86326ef kit and its receipts are immutable during this work.
+Its existing NDI/RECOVERY/COLOAD remain usable under their prior authorization;
+D16 NATIVE/AUTHOR require K's subsequent exact-head rebuild/restage. This worker
+does no M2/SSH check, stage or launch during K6. Older candidate/ready=false prose
+below is implementation history; the unchanged current readiness predicate, not
+those historical staging descriptions, governs packaging and launch.
 
 R23 producer implementation (software controls, NOT a physical qualification):
   RUN-M5-NDI keeps its runtime-path probe, first-F1 four-plane proof and existing
@@ -268,8 +280,9 @@ clock/evaluation behaviour and pixel/timing tolerances stay unchanged. Rebuild a
 author/export new packages: immutable K13/K14 ZIPs keep the historical runtime.
 Fresh natural comparisons and the complete positive/negative lanes remain open.
 
-The overall ready guard deliberately remains false; only the
-previously approved NATIVE candidate launcher may run before qualification.
+The readiness guard is not bypassed: missing or stale mandatory software receipts
+refuse ordinary packaging/launch. Unqualified candidates retain their narrower
+approved NATIVE-only bootstrap; source controls alone never qualify physical rows.
 
 The smoke helper starts only its uniquely named m5k- container, publishes only
 loopback, uses --rm plus an in-container timeout, and verifies removal of that exact
@@ -289,7 +302,7 @@ finally block: cleanup then remains unverified, not PASS. Existing bounds stay.
 Historical interrupted runs are retained; their stale containers are human-only
 cleanup, never targets of a later run. New runs use fresh nonces/ephemeral ports.
 
-The native UI authoring recorder uses the actual D15 ZIP folder picker and the
+The native UI authoring recorder uses the D16 controlled folder picker and the
 produced native file, not the obsolete browser-download anchor hook. Each fixture
 gets a fresh destination. Its physical run is still required on the M2; neither the
 API lane nor a compiled recorder qualifies it.
@@ -310,7 +323,7 @@ kit-m5 builds available release components, then refuses missing required test t
 or unfinished authoring. Its feature-app phase restores production web output on error
 as well as success. No operator installation occurs implicitly.
 
-For a local, unqualified candidate use `cargo xtask kit-m5 --candidate`: a clean head,
+When a local, unqualified candidate is explicitly needed, use `cargo xtask kit-m5 --candidate`: a clean head,
 real products and full safe inventory are mandatory; no archive is created. Dry run
 prints PASS/FAIL/PENDING/STOP-with-owner, not an acceptance pass based on inventory. Only
 RUN-M5-NATIVE.command can launch this unqualified candidate; the ordinary launchers
@@ -370,15 +383,16 @@ inventory hash, writer receipt, schema hash and source head. A missing, altered,
 stale or symlinked input refuses launch; there is no ordinary-engine fallback.
 Startup controls are software evidence only, not full recovery or M2 acceptance.
 
-1. RUN-M5-NDI.command: guarded on this unqualified candidate. Producer source/unit controls are not live NDI qualification; real M2 positives and duration remain pending. Do not supply raw files manually.
-2. RUN-M5-NATIVE.command: set up the two packaged test graphics; Cancel, Folder, ZIP, repeat and Reveal are checked. Allow up to1230s of app time plus manual confirmations.
+1. RUN-M5-NDI.command: ordinary launch requires qualified exact-head software packaging and authorization. Producer source/unit controls are not live NDI qualification; real M2 positives and duration remain pending. Do not supply raw files manually.
+2. RUN-M5-NATIVE.command: only on K's authorized D16 restage, set up the two packaged test graphics; Cancel, Folder, ZIP, repeat and Reveal are checked. Also close Edit while the actual sheet is open and separately exit while Choosing; confirm dismissal/cleanup and responsiveness without an alert or fetch/write. Allow up to1230s of app time plus manual confirmations. The separate Windows bench must observe a real dialog, test both Cancel and Esc returning idle/no alert, then pick → exists → close Edit while picker open. Windows CI controls do not replace that bench or M2 AppKit qualification.
 3. RUN-M5-AUTHOR.command: author the seven fixtures, linked clock and behaviours; complete each native picker. Nine cases each have a330s app bound and30s read-back bound; M2 elapsed time is not yet measured.
 4. RUN-M5-RECOVERY.command: only with that qualified follow-up kit, run both recovery targets and retain both receipts. Each target has a600s runner bound; current physical elapsed time is not yet measured.
 5. RUN-M5-COLOAD.command: only after receiver wiring is qualified, confirm noComms and follow the entry/leave prompts. Ten minutes baseline, ten minutes Edit and ten minutes after, plus readiness prompts; leave within the logged five-second window.
 6. Return each new results directory, including failures and screenshots. Never return work/profiles or token/settings files. THIRDPARTY is the refreshed Studio software lane; no extra M2 Docker run is requested.
 
 These are runner bounds and the configured30-minute co-load schedule, not invented
-M2 benchmarks. This candidate is not staged and must not be run around its guard.
+M2 benchmarks. A new D16 kit is not staged by this integration worker and must not
+be run around any guard. Keep the existing staged kit and prior results unchanged.
 
 `m5-judge <capture-directory>` consumes strict sample.json and four relative BGRA8
 files (editor, program, NDI, reference) at one decoded timeline identity. Required
@@ -446,8 +460,8 @@ Remaining blockers
   E preview/capture restoration is qualified only by the exact-head native-suite row,
   not by the candidate inventory. F4 linked selectors and unit are wired.
   AUTHOR includes isolated F1-F7/linked-F4 plus the seven behaviour cases and native
-  ZIP read-back. Physical execution is pending Caleb; ready=false still prevents
-  an archive/ordinary launch while receiver qualification/policy remains unresolved.
+  ZIP read-back. Physical execution is pending Caleb; ordinary packaging/launch
+  still requires all mandatory exact-head software receipts and authorization.
   M2 Aqua/noComms run, four CI lanes and Usopp visual review.
 
 ADRs0166-0169 describe evidence classes and the fail-closed boundaries. Never label
