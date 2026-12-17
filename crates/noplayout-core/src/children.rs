@@ -297,7 +297,16 @@ pub fn default_exe(kind: Kind) -> PathBuf {
 
 fn exe_in(dir: &Path, kind: Kind, name: &str) -> PathBuf {
     if cfg!(target_os = "macos") && kind == Kind::Renderer {
-        return dir
+        let base = if dir.file_name().is_some_and(|n| n == "MacOS")
+            && dir.parent().is_some_and(|p| p.ends_with("Contents"))
+        {
+            dir.parent()
+                .expect("Contents has been checked")
+                .join("Frameworks")
+        } else {
+            dir.to_path_buf()
+        };
+        return base
             .join(format!("{name}.app"))
             .join("Contents")
             .join("MacOS")
@@ -707,6 +716,22 @@ async fn shutdown(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn packaged_engine_finds_renderer_under_outer_frameworks() {
+        let dir = Path::new("relocated/noPlayout.app/Contents/MacOS");
+        assert_eq!(
+            exe_in(dir, Kind::Renderer, "noplayout-renderer"),
+            Path::new(
+                "relocated/noPlayout.app/Contents/Frameworks/noplayout-renderer.app/Contents/MacOS/noplayout-renderer"
+            )
+        );
+        assert_eq!(
+            exe_in(dir, Kind::Output, "noplayout-output"),
+            dir.join("noplayout-output")
+        );
+    }
 
     #[test]
     fn renderer_lives_in_its_bundle_on_macos_only() {

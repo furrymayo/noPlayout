@@ -3,12 +3,16 @@
 //! ```text
 //! cargo xtask cef                export the pinned CEF for this machine into $CEF_PATH
 //! cargo xtask web                npm ci (when needed) + npm run build in web/
+//! cargo xtask dmg [--release]    build/sign the macOS arm64 application and UDZO disk image
 //! cargo xtask bundle [--release] build the renderer; on macOS make its dev app bundle
 //! cargo xtask self-test [--release]  build everything headless and run `noplayout-engine --self-test`
 //! cargo xtask run [--release]    build everything and open the noPlayout app
 //! cargo xtask preflight          run the local checks a CI lane cannot, write target/preflight/*.json
 //! cargo xtask licences           E-032: nothing copyleft in noplayout-renderer's tree, on every target
 //! ```
+
+#[cfg(any(target_os = "macos", test))]
+mod dmg;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -27,6 +31,21 @@ fn main() -> Result<()> {
         Some("cef") => cef(),
         Some("web") => web(),
         Some("bundle") => bundle(release).map(|_| ()),
+        Some("dmg") => {
+            #[cfg(not(target_os = "macos"))]
+            {
+                eprintln!("macOS only");
+                std::process::exit(2);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                if args[1..].iter().any(|a| a != "--release") || args.len() > 2 {
+                    eprintln!("usage: cargo xtask dmg [--release]");
+                    std::process::exit(2);
+                }
+                dmg::build(release)
+            }
+        }
         Some("kit") => kit(),
         Some("self-test") => self_test(release).map(|_| ()),
         Some("conformance") => conformance(release, &args[1..]),
@@ -35,7 +54,7 @@ fn main() -> Result<()> {
         Some("licences") => licences(),
         _ => {
             eprintln!(
-                "usage: cargo xtask <cef | web | bundle | kit | self-test | conformance | run | preflight | licences> [--release]"
+                "usage: cargo xtask <cef | web | bundle | dmg | kit | self-test | conformance | run | preflight | licences> [--release]"
             );
             std::process::exit(2);
         }
