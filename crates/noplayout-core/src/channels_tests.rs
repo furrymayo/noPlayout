@@ -14,7 +14,90 @@ mod preview_tests;
 mod settings_tests;
 use crate::{health::HealthState, hostbus::HostBus, monitor::Hub, time::TimeSource};
 use noplayout_proto::{self as proto, Down, Event, Hello, Up};
-use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
+use std::{
+    fs,
+    hash::{Hash, Hasher},
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    time::Duration,
+};
+
+/// The one fake-child wrapper script that every rig's `output` and `renderer` symlink to
+/// (option E, approved by Caleb 2026-12-14; root cause in t_951272a3).
+///
+/// macOS assesses every newly written executable on its first exec (syspolicyd/XProtect),
+/// and those assessments queue system-wide. When each rig wrote two fresh wrapper scripts,
+/// a loaded host pushed child spawns past the product's 5 s output-connect and 10 s
+/// renderer deadlines. A fresh symlink to an already-assessed file is not assessed again,
+/// so this script is exec'd once here (`--warm`), outside every launch deadline. Product
+/// code and every timing constant are unchanged.
+///
+/// The script takes its rig root and its role from `$0`, the symlink path the supervisor
+/// exec'd. That only works because the supervisor spawns the configured `output_exe` /
+/// `renderer_exe` path as given, without resolving symlinks. If that ever changes, `$0`
+/// names this file, and the wrapper exits 97 with a message saying so rather than letting
+/// the tests time out.
+///
+/// The file is named by a hash of its contents (which include the test binary's path) and
+/// published without clobbering. Parallel test processes and later runs of the same test
+/// binary therefore share one already-assessed file. It is left in the temp dir on purpose:
+/// one small file per test binary path, never rewritten, reused by the next run.
+fn fake_wrapper() -> &'static PathBuf {
+    static WRAPPER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    WRAPPER.get_or_init(|| {
+        // Markers the tests drop into a rig's root: `fail-standby` (slot b exits 7),
+        // `fail-channel-2` (channel 2's children exit 7), `hold-hello` (every child delays
+        // its Hello 3 s: a lifecycle step that blocks the manager actor), `fake-pages`
+        // (each fake renderer runs a program page on the host bus and, on `OpenPreview`, a
+        // preview page plus a preview monitor source; ADR 0124 tests). The role prefixes
+        // also cover renamed copies such as `output-real` (launch tests).
+        let script = format!(
+            "#!/bin/sh\n\
+             test \"$1\" = --warm && exit 0\n\
+             root=\"${{0%/*}}\"\n\
+             case \"${{0##*/}}\" in\n\
+             output*) role=output;;\n\
+             renderer*) role=renderer;;\n\
+             *) echo \"fake child started as $0: the rig needs the configured symlink path, not a resolved one\" >&2; exit 97;;\n\
+             esac\n\
+             export C0_FAKE_ROLE=\"$role\"\n\
+             export C0_FAKE_LOG=\"$root/events.jsonl\"\n\
+             export C0_FAKE_ARGS=\"$*\"\n\
+             case \"$*\" in *'--slot b'*) test ! -f \"$root\"/fail-standby || exit 7;; esac\n\
+             case \"$*\" in *'--channel 2'*) test ! -f \"$root\"/fail-channel-2 || exit 7;; esac\n\
+             test ! -f \"$root\"/hold-hello || sleep 3\n\
+             exec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
+            std::env::current_exe().unwrap().display(),
+        );
+        let mut hash = std::hash::DefaultHasher::new();
+        script.hash(&mut hash);
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("noplayout-c0-fake-child-{:016x}.sh", hash.finish()));
+        if fs::read_to_string(&path).ok().as_deref() != Some(script.as_str()) {
+            let tmp = dir.join(format!("noplayout-c0-fake-child-{}.tmp", crate::new_token()));
+            fs::write(&tmp, &script).unwrap();
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
+            // Publish without clobbering: replacing a file a parallel process already
+            // warmed would make it a new, unassessed executable again.
+            match fs::hard_link(&tmp, &path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("publishing {}: {e}", path.display()),
+            }
+            fs::remove_file(&tmp).unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            script,
+            "stale fake-child wrapper {}: delete it",
+            path.display()
+        );
+        let warm = std::process::Command::new(&path).arg("--warm").status();
+        assert!(warm.unwrap().success(), "warming {}", path.display());
+        path
+    })
+}
 
 struct Rig {
     manager: ChannelManager,
@@ -30,22 +113,9 @@ impl Rig {
     fn start() -> Self {
         let root = std::env::temp_dir().join(format!("c0-{}", crate::new_token()));
         fs::create_dir_all(&root).unwrap();
-        let exe = std::env::current_exe().unwrap();
+        // Fresh symlinks, not fresh scripts: see `fake_wrapper` for why.
         for role in ["output", "renderer"] {
-            // Markers the tests drop into `root`: `fail-standby` (slot b exits 7),
-            // `fail-channel-2` (channel 2's children exit 7), `hold-hello` (every child
-            // delays its Hello 3 s: a lifecycle step that blocks the manager actor),
-            // `fake-pages` (each fake renderer runs a program page on the host bus and, on
-            // `OpenPreview`, a preview page plus a preview monitor source; ADR 0124 tests).
-            let script = format!(
-                "#!/bin/sh\nexport C0_FAKE_ROLE='{role}'\nexport C0_FAKE_LOG='{}'\nexport C0_FAKE_ARGS=\"$*\"\ncase \"$*\" in *'--slot b'*) test ! -f '{root}'/fail-standby || exit 7;; esac\ncase \"$*\" in *'--channel 2'*) test ! -f '{root}'/fail-channel-2 || exit 7;; esac\ntest ! -f '{root}'/hold-hello || sleep 3\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
-                root.join("events.jsonl").display(),
-                exe.display(),
-                root = root.display(),
-            );
-            let p = root.join(role);
-            fs::write(&p, script).unwrap();
-            fs::set_permissions(&p, fs::Permissions::from_mode(0o700)).unwrap();
+            std::os::unix::fs::symlink(fake_wrapper(), root.join(role)).unwrap();
         }
         let (onair, _) = crate::hostbus::onair::OnAirLog::open(root.join("onair.jsonl")).unwrap();
         let bus = HostBus::start(&[], TimeSource::new(), Some(onair), None);
@@ -354,6 +424,14 @@ fn fake_child_process() {
     // `fake-pages` marker (ADR 0124 tests): run the pages a real renderer would.
     let root = log_path.parent().unwrap().to_path_buf();
     let pages = root.join("fake-pages").exists();
+    // Opt-in receipt evidence for the configure-timeout test, never events.jsonl.
+    let mut ping_log = root.join("ping-log").exists().then(|| {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(root.join(format!("pings-{pid}.txt")))
+            .unwrap()
+    });
     let mut channel_and_port: Option<(String, u16)> = None;
     let mut preview_open: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
     let page_run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -374,15 +452,21 @@ fn fake_child_process() {
             proto::write_frame(&mut stream, &ack).unwrap();
         }
         match msg {
-            Down::Ping { seq } => proto::write_frame(
-                &mut stream,
-                &Up::Pong(proto::Pong {
-                    seq,
-                    last_paint_seq: 0,
-                    ui_latency_us: 0,
-                }),
-            )
-            .unwrap(),
+            Down::Ping { seq } => {
+                if let Some(log) = &mut ping_log {
+                    log.write_all(format!("{}\n", noplayout_frames::clock::mono_ns()).as_bytes())
+                        .unwrap();
+                }
+                proto::write_frame(
+                    &mut stream,
+                    &Up::Pong(proto::Pong {
+                        seq,
+                        last_paint_seq: 0,
+                        ui_latency_us: 0,
+                    }),
+                )
+                .unwrap();
+            }
             Down::ConfigureOutput(config) => {
                 record(
                     &mut log,
@@ -635,28 +719,82 @@ async fn manager_reconfigure_ack_and_nack_keep_running_spec_truthful() {
 #[tokio::test(flavor = "multi_thread")]
 async fn manager_timeout_is_five_seconds_and_operations_are_serialized() {
     let _fork = crate::FORK_GUARD.read().await;
-    let r = Rig::start();
-    let s = r.spec("1");
-    r.manager.add(s.clone()).await.unwrap();
-    let mut bad = s.clone();
-    bad.output.ndi.as_mut().unwrap().name = "TIMEOUT".into();
-    let manager = r.manager.clone();
-    let at = std::time::Instant::now();
-    let apply = tokio::spawn(async move { manager.reconfigure_output(bad).await });
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let reader = r.manager.clone();
-    let read = reader.specs();
-    tokio::pin!(read);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), &mut read)
-            .await
-            .is_err()
-    );
-    let err = apply.await.unwrap().unwrap_err();
-    assert!(err.message.contains("5 seconds"), "{err}");
-    assert!(at.elapsed() >= Duration::from_secs(5));
-    assert_eq!(read.await.unwrap(), vec![s]);
-    r.stop().await;
+    enum Attempt {
+        Pass,
+        Inconclusive { gap_ms: u128, receipts: usize },
+    }
+    async fn timeout_attempt(n: u32) -> Attempt {
+        let r = Rig::start();
+        fs::write(r.root.join("ping-log"), []).unwrap();
+        let s = r.spec("1");
+        r.manager.add(s.clone()).await.unwrap();
+        let pid = r.health.snapshot().output.pid.expect("first output pid");
+        let mut bad = s.clone();
+        bad.output.ndi.as_mut().unwrap().name = "TIMEOUT".into();
+        let manager = r.manager.clone();
+        let at = std::time::Instant::now();
+        let at_ns = noplayout_frames::clock::mono_ns();
+        let apply = tokio::spawn(async move { manager.reconfigure_output(bad).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let reader = r.manager.clone();
+        let read = reader.specs();
+        tokio::pin!(read);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut read)
+                .await
+                .is_err()
+        );
+        let result = apply.await.unwrap();
+        let observed_ns = noplayout_frames::clock::mono_ns();
+        let err = result.unwrap_err();
+        if err
+            .message
+            .contains("the output stopped while applying settings")
+        {
+            let receipts: Vec<u64> = fs::read_to_string(r.root.join(format!("pings-{pid}.txt")))
+                .unwrap_or_else(|e| panic!("attempt {n} Ping log: {e}"))
+                .lines()
+                .map(|line| line.parse().expect("monotonic Ping receipt"))
+                .filter(|&ns| ns <= observed_ns)
+                .collect();
+            let mut gaps: Vec<u64> = receipts
+                .windows(2)
+                .filter(|pair| pair[1] >= at_ns)
+                .map(|pair| pair[1] - pair[0])
+                .collect();
+            // A recycled child cannot supply the receipt after its stall. Include the
+            // trailing silence up to observing Lost, using the FIRST output's log only.
+            gaps.push(observed_ns - receipts.last().expect("no Ping receipts before Lost"));
+            let gap = Duration::from_nanos(*gaps.iter().max().unwrap());
+            r.stop().await;
+            // 400 ms = K6's 500 ms PONG_DEADLINE less one 100 ms heartbeat.
+            assert!(
+                gap >= Duration::from_millis(400),
+                "Lost with no proven stall: K6 without its precondition is a real bug; attempt {n}, gaps_ns={gaps:?}"
+            );
+            return Attempt::Inconclusive {
+                gap_ms: gap.as_millis(),
+                receipts: receipts.len(),
+            };
+        }
+        assert!(err.message.contains("5 seconds"), "{err}");
+        assert!(at.elapsed() >= Duration::from_secs(5));
+        assert_eq!(read.await.unwrap(), vec![s]);
+        r.stop().await;
+        Attempt::Pass
+    }
+    for n in 1..=2 {
+        match timeout_attempt(n).await {
+            Attempt::Pass => return,
+            Attempt::Inconclusive { gap_ms, receipts } => {
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "attempt {n} inconclusive: max Ping gap {gap_ms} ms ({receipts} receipts); D-068 extends D-024"
+                );
+            }
+        }
+    }
+    panic!("two inconclusive attempts in a row (D-024 rule, D-068)");
 }
 
 #[tokio::test(flavor = "multi_thread")]

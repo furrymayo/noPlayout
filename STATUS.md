@@ -73,9 +73,38 @@ the on-air renderer can block painting for > 250 ms; K2g recovery restores the p
 0 in the final m1-502 pair). Output pacing was unaffected. Next: diagnostics-only follow-up
 t_68d562d2 (per-load timing, renderer tasks > 50 ms), 3 API repeats, then Caleb chooses B/C/D;
 no threshold change. Downgrading
-below **6bb4918** after a format change drops crash-restore; keep the journal. Known
-free-port flake sources remain in sibling RossTalk listener/settings tests and the
-`settings/listener_tests.rs` / `channels_settings_tests.rs` helpers (I5 review finding 4).
+below **6bb4918** after a format change drops crash-restore; keep the journal. Core lib
+tests hold every reserved port through handoff (`test_ports`, t_c6a3d84f); a free-port gap
+remains only in the cross-process integration tests `tests/token_persistence.rs` (a real
+engine process reads the port from `settings.json`) and the ignored real-CEF
+`tests/settings_startup.rs`. Loaded proof (core lib binary, 2 lanes × 10 per series, shared Mac):
+0 port-class failures in 60 branch runs (20 of them with 4 extra CPU burners) and 20 main runs.
+The three non-port flake classes (card t_d7a50e5a) are fixed in test code only, with no product
+timing change: `channels::process_tests` spawns symlink one pre-warmed fake-child wrapper, so the
+macOS first-exec assessment of freshly written scripts no longer runs inside the 5 s/10 s
+launch deadlines (option E, Caleb 2026-12-14); the events `lagged_socket` test samples revisions
+with autosave quiet (autosave's own un-awaited start-up and 1 s debounce writes bumped the rev);
+the diagnostics bundle test plants a non-hex secret (the random 32-hex `health.engine.epoch` held
+`"abc5"` about once in 2,260 runs). Loaded proof on the combined branch (commit 48fac50, core lib
+binary, 2 lanes × 10 full runs = 20 runs per series, shared 16-CPU Mac): **20/20 clean, 0 failures**
+with 8 CPU burners on ambient load (1-min load up to 79, median 66), and 20/20 clean at low ambient
+load (3.6–44). A third series with 16 burners peaked at load 169 (~10× oversubscribed): 18/20, its
+6 failures all a separate wall-clock class (links 10 Hz clock cadence, the 10 s engine handle
+timeout on 5,000-item edits), none in the fixed classes; triage card t_5bb39226.
+**Known load limit of the debug core lib suite (t_5bb39226, Caleb 2026-12-14: out of scope):** four
+wall-clock tests (links `shared_gate_bounds…`, api `basketball…fifty_ms_gate`, review2 size caps,
+shows refused-last-show) are validated clean up to 1-min load ~120 on the 16-CPU Studio and known to
+fail intermittently at ≥140 (~10× oversubscribed). An uninstrumented re-run at in-run load
+22.7–179 was 40/40 clean (t_a0b90691). The 10 s handle deadline stays as it is. The two links
+cadence tests no longer use the wall-time ±20% floor (approved option i, t_8315cffb). They check
+that no Update after a passed clock boundary went out without the clock (zero is terminal), which
+a merely late actor passes and which catches a re-arm-per-press clock starvation the old floor
+missed, plus a 10-key liveness floor. The 50 ms gate cadence itself is pinned in paused Tokio time
+(`shared_gate_sends_every_fifty_ms_of_actor_time`, t_b53d7229), where host load can't move it.
+The five-second configure-timeout test now uses D-068's evidence-gated single fresh-rig re-run
+(D-024 extended): only Lost with a ≥400 ms first-output Ping-receipt gap is inconclusive;
+Lost without that evidence and two consecutive inconclusive attempts still fail. Its timeout
+and serialization assertions, product code and timing constants are unchanged.
 `TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the

@@ -46,13 +46,8 @@ impl ChannelOps for NoChannels {
     }
 }
 
-async fn free_port() -> u16 {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+fn reserved() -> u16 {
+    crate::test_ports::reserve_rosstalk(Scope::Localhost)
 }
 
 /// TCP connects and UDP is bound if either probe fails: Windows lets a loopback UDP bind
@@ -82,12 +77,18 @@ async fn open(fs: &FaultFs, doc: &Settings) -> (SettingsHandle, HealthState) {
 }
 
 async fn fixture() -> (FaultFs, Settings) {
+    fixture_for(Scope::Localhost).await
+}
+
+/// `rosstalk_scope`: the scope the RossTalk port is first bound under; both ports are held
+/// from port 0 until the store's listeners take them over (`crate::test_ports`).
+async fn fixture_for(rosstalk_scope: Scope) -> (FaultFs, Settings) {
     let fs = FaultFs::default();
     fs.mkdir(Path::new("profile")).unwrap();
     let mut doc = Settings::default();
-    doc.server.port = free_port().await;
+    doc.server.port = crate::test_ports::reserve_http(Scope::Localhost);
     doc.server.scope = Scope::Localhost;
-    doc.rosstalk.port = free_port().await;
+    doc.rosstalk.port = crate::test_ports::reserve_rosstalk(rosstalk_scope);
     atomic_write(
         &fs,
         Path::new("profile/settings.json"),
@@ -128,7 +129,7 @@ async fn enable_port_change_and_disable_through_the_transaction_with_health() {
     // Port change: the new port listens, the old one closes after the commit.
     let rev = h.snapshot().rev;
     let mut moved = on.clone();
-    moved.rosstalk.port = free_port().await;
+    moved.rosstalk.port = reserved();
     h.put(rev, serde_json::to_value(&moved).unwrap(), false)
         .await
         .unwrap();
@@ -210,10 +211,8 @@ async fn a_port_in_use_fails_the_apply_with_plain_words_and_the_old_listener_kee
     );
     assert!(h.degraded().is_empty());
     // The UDP half taken alone also refuses, and leaves no TCP listener behind.
-    let udp_port = free_port().await;
-    let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, udp_port))
-        .await
-        .unwrap();
+    let udp_port = reserved();
+    let udp = crate::test_ports::lend_udp((Ipv4Addr::LOCALHOST, udp_port).into());
     clash.rosstalk.port = udp_port;
     let error = h
         .put(rev, serde_json::to_value(&clash).unwrap(), false)
@@ -237,9 +236,7 @@ async fn a_port_in_use_fails_the_apply_with_plain_words_and_the_old_listener_kee
 async fn a_failed_enable_from_off_leaves_health_off_not_failed() {
     let (fs, doc) = fixture().await;
     let (h, health) = open(&fs, &doc).await;
-    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, doc.rosstalk.port))
-        .await
-        .unwrap();
+    let taken = crate::test_ports::lend_tcp((Ipv4Addr::LOCALHOST, doc.rosstalk.port).into());
     let rev = h.snapshot().rev;
     let mut on = doc.clone();
     on.rosstalk.enabled = true;
@@ -254,8 +251,9 @@ async fn a_failed_enable_from_off_leaves_health_off_not_failed() {
         (false, "off", None)
     );
     assert!(!h.snapshot().document.rosstalk.enabled);
-    // The same document applies once the port is free: the step is planned again.
-    drop(taken);
+    // The same document applies once the port is free: the step is planned again. The port
+    // goes back to the reservation, which the listener takes over (no free-port gap).
+    crate::test_ports::restore_tcp(taken);
     h.put(rev, serde_json::to_value(&on).unwrap(), false)
         .await
         .unwrap();
@@ -276,9 +274,7 @@ async fn startup_with_the_port_taken_reports_failed_and_a_later_free_port_recove
     )
     .unwrap();
     doc.rosstalk.enabled = true;
-    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, doc.rosstalk.port))
-        .await
-        .unwrap();
+    let taken = crate::test_ports::lend_tcp((Ipv4Addr::LOCALHOST, doc.rosstalk.port).into());
     atomic_write(
         &fs,
         Path::new("profile/settings.json"),
@@ -300,7 +296,7 @@ async fn startup_with_the_port_taken_reports_failed_and_a_later_free_port_recove
     let rev = h.snapshot().rev;
     let mut moved = h.snapshot().document;
     moved.rosstalk.enabled = true;
-    moved.rosstalk.port = free_port().await;
+    moved.rosstalk.port = reserved();
     h.put(rev, serde_json::to_value(&moved).unwrap(), false)
         .await
         .unwrap();
@@ -324,7 +320,7 @@ async fn a_failed_commit_write_undoes_the_new_listener_and_keeps_the_old_one() {
     // The settings.json rename (the commit point) fails: every applied resource is undone.
     fs.fail(Op::Rename, "settings.json");
     let mut moved = on.clone();
-    moved.rosstalk.port = free_port().await;
+    moved.rosstalk.port = reserved();
     let error = h
         .put(rev, serde_json::to_value(&moved).unwrap(), false)
         .await
@@ -354,7 +350,7 @@ async fn a_failed_commit_write_undoes_the_new_listener_and_keeps_the_old_one() {
 
 #[tokio::test]
 async fn a_scope_change_re_applies_the_listener_without_rebinding_the_same_family() {
-    let (fs, doc) = fixture().await;
+    let (fs, doc) = fixture_for(Scope::Anyone).await;
     let (h, health) = open(&fs, &doc).await;
     let rev = h.snapshot().rev;
     let mut on = doc.clone();

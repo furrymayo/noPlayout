@@ -99,12 +99,8 @@ impl RossTalkOps for Ross {
 async fn fixture() -> (FaultFs, SettingsHandle, Channels, Settings) {
     let fs = FaultFs::default();
     fs.mkdir(Path::new("profile")).unwrap();
-    let port = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // Held from port 0 until the store's public listener takes it over (`crate::test_ports`).
+    let port = crate::test_ports::reserve_http(Scope::Localhost);
     let mut doc = Settings::default();
     doc.server.port = port;
     doc.server.scope = Scope::Localhost;

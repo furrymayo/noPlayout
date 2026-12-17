@@ -33,6 +33,8 @@ pub mod selftest;
 pub mod settings;
 pub mod show;
 pub mod supervisor;
+#[cfg(test)]
+pub(crate) mod test_ports;
 pub mod testpattern;
 pub mod time;
 pub mod timing_profile;

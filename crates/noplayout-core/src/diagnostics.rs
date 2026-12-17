@@ -367,13 +367,19 @@ mod tests {
         );
     }
 
+    /// The fake log secret planted after `token=`. It must never occur by chance in the
+    /// bundle, so it is not hex, decimal, UUID or base64 shaped: the bundle carries a random
+    /// 32-hex `health.engine.epoch`, and the old `abc{i}` marker matched it about once in
+    /// 2,260 runs.
+    const LOG_SECRET: &str = "SECRET_zq-redact-me-";
+
     #[test]
     fn bundle_has_versions_redacted_settings_and_the_log_tail() {
         let dir = std::env::temp_dir().join(format!("np-diag-{}", crate::new_token()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("engine.2026-12-05.log"), "old1\nold2\n").unwrap();
         let newest: String = (0..600)
-            .map(|i| format!("line {i} token=abc{i}\n"))
+            .map(|i| format!("line {i} token={LOG_SECRET}{i}\n"))
             .collect();
         std::fs::write(dir.join("engine.2026-12-06.log"), newest).unwrap();
         std::fs::write(dir.join("other.txt"), "not a log\n").unwrap();
@@ -392,12 +398,22 @@ mod tests {
             Some(&dir),
         );
         assert_eq!(b.versions.engine, env!("CARGO_PKG_VERSION"));
+        // No planted secret anywhere in the bundle (settings, health, status, log).
+        let text = serde_json::to_string(&b).unwrap();
+        assert!(
+            !text.contains("user_token_000000"),
+            "the access token leaked: {text}"
+        );
+        assert!(
+            !text.contains(LOG_SECRET),
+            "a planted log token leaked: {text}"
+        );
         assert_eq!(b.settings["server"]["accessToken"], json!({"set": true}));
         assert_eq!(b.log.len(), LOG_LINES);
-        assert_eq!(b.log[0], "line 100 token=[redacted]");
-        assert_eq!(b.log[LOG_LINES - 1], "line 599 token=[redacted]");
-        let text = serde_json::to_string(&b).unwrap();
-        assert!(!text.contains("user_token_000000") && !text.contains("abc5"));
+        // Every kept line (100..=599) has its token redacted.
+        for (k, line) in b.log.iter().enumerate() {
+            assert_eq!(*line, format!("line {} token=[redacted]", k + 100));
+        }
         // A short newest file is topped up from the previous day's file.
         std::fs::write(dir.join("engine.2026-12-06.log"), "new1\n").unwrap();
         assert_eq!(tail_log(&dir, 2), vec!["old2", "new1"]);

@@ -88,9 +88,7 @@ async fn settings_actor_adds_channel_and_requires_real_onair_restart_confirmatio
     use crate::settings::{self, EngineResources, SettingsStore};
     let _fork = crate::FORK_GUARD.read().await;
     let r = Rig::start();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let port = crate::test_ports::reserve_http(settings::Scope::Localhost);
     let mut doc = settings::Settings::default();
     doc.server.port = port;
     doc.server.scope = settings::Scope::Localhost;
@@ -174,9 +172,10 @@ async fn open_settings(
     Ok(opened)
 }
 
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+/// A "this computer only" port held from port 0 until the settings store's public listener
+/// takes it over (`crate::test_ports`).
+fn reserved_port() -> u16 {
+    crate::test_ports::reserve_http(crate::settings::Scope::Localhost)
 }
 
 /// R1-7: a document that swaps the only channel's slot (1 → 2) applies: the add runs before
@@ -189,7 +188,7 @@ async fn swapping_the_only_channel_slot_applies() {
     let _fork = crate::FORK_GUARD.read().await;
     let r = Rig::start();
     let mut doc = settings::Settings::default();
-    doc.server.port = free_port();
+    doc.server.port = reserved_port();
     doc.server.scope = settings::Scope::Localhost;
     let (handle, report) = open_settings(&r, &doc).await.unwrap();
     assert_eq!(report.running.channels.len(), 1);
@@ -221,7 +220,7 @@ async fn startup_rollback_of_the_first_channel_is_not_degraded() {
     let _fork = crate::FORK_GUARD.read().await;
     let r = Rig::start();
     let mut doc = settings::Settings::default();
-    doc.server.port = free_port();
+    doc.server.port = reserved_port();
     doc.server.scope = settings::Scope::Localhost;
     let mut second = doc.channels[0].clone();
     second.id = "2".into();
