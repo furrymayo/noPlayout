@@ -17,6 +17,7 @@ import time
 
 import s1_common as common
 import soak
+import format_load
 
 BUG = '019b0000-0000-7000-8000-00000000000a'
 
@@ -28,15 +29,15 @@ def preflight(out):
         raise common.Failure('Soak requires at least 10 GiB free before starting')
 
 
-def drive_event(api, drive, event):
+def drive_event(api, drive, event, take_offset=0):
     op = event['op']
     if op == 'ticker':
-        return api.call('POST', '/api/v1/takeid/14/action/nextItem', {}, timeout=16)
+        return api.call('POST', '/api/v1/takeid/%d/action/nextItem' % (14 + take_offset), {}, timeout=16)
     if drive == 'show-variable':
         return api.call('POST', '/api/v1/variables/game-clock/' + op,
                         {'value': event['value']} if op == 'set' else {}, timeout=16)
     action = {'start': 'startClock', 'stop': 'stopClock', 'set': 'setClock'}[op]
-    return api.call('POST', '/api/v1/takeid/10/action/' + action,
+    return api.call('POST', '/api/v1/takeid/%d/action/%s' % (10 + take_offset, action),
                     {'gameClock': event['value']} if op == 'set' else {}, timeout=16)
 
 
@@ -123,7 +124,7 @@ def stop_receiver(child, errors):
         errors.append('receiver cleanup: ' + type(error).__name__)
 
 
-def coverage(path, start_ns, end_ns, requested):
+def coverage(path, start_ns, end_ns, requested, num=60000, den=1001):
     first = last = None
     count = 0
     with path.open() as stream:
@@ -136,12 +137,12 @@ def coverage(path, start_ns, end_ns, requested):
             last = arrival
             count += 1
     return {'ok': bool(first is not None and start_ns // 1000 <= first <= last <= end_ns // 1000
-                       and count >= math.ceil(requested * 60000 / 1001)),
+                       and count >= math.ceil(requested * num / den)),
             'frames': count, 'firstArrivalUs': first, 'lastArrivalUs': last,
             'sampleStartUs': start_ns // 1000, 'sampleEndUs': end_ns // 1000}
 
 
-def run(args):
+def run(args, format_plan=None):
     out = args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     preflight(out.parent)
@@ -156,7 +157,10 @@ def run(args):
     raw = Path(tempfile.mkdtemp(prefix='m6-soak-'))
     evidence = Evidence(out, raw)
     engine = common.OwnedEngine(raw)
-    engine.env['NOPLAYOUT_DRIVE_MODE'] = 'A'
+    engine.env['NOPLAYOUT_DRIVE_MODE'] = format_plan['mode'] if format_plan else 'A'
+    group = format_load.Receivers(format_plan, raw, out) if format_plan else None
+    viewers, viewer_states, receiver_results = None, {}, {}
+    start, start_ns = time.monotonic(), common.driver.watch_clock_ns()
     app, api, engine_pid, rx = None, None, None, None
     sampler, rx_log, rx_report = None, None, None
     samples, errors, oracle = [], [], None
@@ -171,7 +175,13 @@ def run(args):
                 'format': '1080p59.94', 'mode': 'A', 'oracleBar': 'PLAN 5.5 zero (not D-038)',
                 'samplingSeconds': 1, 'engineOnly': args.engine_only,
                 'receiverRequested': not args.sampling_only, 'startedAt': common.utc()}
+    if format_plan:
+        metadata.update(plan=format_plan, format=format_plan['row'], mode=format_plan['mode'],
+                        oracleBar=format_plan['oracleRow'], referenceM2Declared=args.reference_m2)
+        evidence.save('plan.json', format_plan)
     try:
+        if group is not None and not args.sampling_only:
+            group.reference(interrupted, evidence, oracle_environment)
         if args.engine_only:
             api = engine.start()
             app, engine_pid = engine.child, engine.child.pid
@@ -180,7 +190,15 @@ def run(args):
             engine.logs.append(log)
             app = common.kit.launch_app([str(common.ROOT / 'bin/noPlayout.app/Contents/MacOS/noplayout-app')], engine.env, log)
             api, engine_pid = common.kit.discover(common.driver, engine.data, app)
-        metadata.update(prepare(api, args.clock_drive))
+        if format_plan:
+            version_file = common.ROOT / 'VERSION'
+            metadata['kitVersion'] = version_file.read_text().strip() if version_file.exists() else 'unavailable'
+            metadata['configuration'] = format_load.configure(api, engine_pid, format_plan)
+            metadata.update(format_load.prepare(api, format_plan, args.clock_drive))
+            viewers = format_load.PreviewClients(api, format_plan)
+            viewers.ready(interrupted)
+        else:
+            metadata.update(prepare(api, args.clock_drive))
         metadata['app'] = not args.engine_only
         start_ns = common.driver.watch_clock_ns()
         start = time.monotonic()
@@ -188,7 +206,9 @@ def run(args):
         sampler = threading.Thread(target=sample_loop, args=(sampling_api, engine_pid,
             None if args.engine_only else app.pid, start, sampler_stop, evidence, samples, errors))
         sampler.start()
-        if not args.sampling_only:
+        if group is not None and not args.sampling_only:
+            group.start(api.call('GET', '/api/v1/health'), oracle_environment)
+        elif not args.sampling_only:
             health = api.call('GET', '/api/v1/health')
             source = next(c for c in health['channels'] if c['id'] == '1')['ndi']['senders'][0]['name']
             rx_report, rx_log = (raw / 'oracle.json').open('w'), (raw / 'receiver.log').open('w')
@@ -214,7 +234,8 @@ def run(args):
                     # Ownership is checked before every mutation, not inferred from a port.
                     if api.call('GET', '/api/v1/health')['engine']['pid'] != engine_pid:
                         raise common.Failure('Owned engine changed; refusing further commands')
-                    response = drive_event(api, args.clock_drive, event)
+                    response = (format_load.drive_all(api, args.clock_drive, event, format_plan, drive_event)
+                                if format_plan else drive_event(api, args.clock_drive, event))
                     actual = time.monotonic() - start
                     evidence.append(events, {'scheduled': event, 'elapsed': actual,
                                              'httpStatus': api.last_status, 'response': response})
@@ -222,12 +243,12 @@ def run(args):
                         errors.append('clock schedule delayed >2 seconds')
                     index += 1
                 if elapsed >= seconds:
-                    if rx is None or rx.poll() is not None:
+                    if (group is not None and (args.sampling_only or group.done())) or (group is None and (rx is None or rx.poll() is not None)):
                         complete = True
                         break
                     if elapsed > seconds + 120:
                         raise common.Failure('Receiver did not finish within its bounded grace')
-                elif rx is not None and rx.poll() is not None:
+                elif (rx is not None and rx.poll() is not None) or (group is not None and group.exited()):
                     raise common.Failure('Receiver exited before schedule finished')
                 interrupted.wait(.05)
         if interrupted.is_set():
@@ -250,6 +271,7 @@ def run(args):
     except Exception as error:
         errors.append(str(error) if isinstance(error, (common.Failure, common.kit.KitFailure)) else type(error).__name__)
     finally:
+        end, end_ns = time.monotonic(), common.driver.watch_clock_ns()
         sampler_stop.set()
         if sampler is not None:
             sampler.join(timeout=15)
@@ -258,11 +280,23 @@ def run(args):
         if api is not None:
             try:
                 if api.call('GET', '/api/v1/health')['engine']['pid'] == engine_pid:
-                    drive_event(api, args.clock_drive, {'op': 'stop'})
+                    if format_plan:
+                        format_load.drive_all(api, args.clock_drive, {'op': 'stop'}, format_plan, drive_event)
+                    else:
+                        drive_event(api, args.clock_drive, {'op': 'stop'})
             except Exception:
                 errors.append('could not stop owned clock')
         if rx is not None:
             stop_receiver(rx, errors)
+        if group is not None:
+            group.close(errors)
+            receiver_results = group.collect(start_ns, end_ns, coverage, evidence, errors)
+        if viewers is not None:
+            try:
+                viewer_states = viewers.close(start, end)
+            except Exception as error:
+                errors.append('preview cleanup: ' + type(error).__name__)
+                viewer_states = viewers.states
         for handle in (rx_report, rx_log):
             if handle:
                 handle.close()
@@ -276,17 +310,21 @@ def run(args):
             errors.append('cleanup: ' + type(error).__name__)
         if args.engine_only:
             errors.append('engine-only wiring scope omits desktop app')
-        result = soak.verdict(samples, oracle, complete and not errors, seconds)
+        result = (format_load.report(format_plan, samples, receiver_results, viewer_states,
+                  complete, errors, args.engine_only, args.reference_m2) if format_plan else
+                  soak.verdict(samples, oracle, complete and not errors, seconds))
         result.update(clockDrive=args.clock_drive, seed=seed, runErrors=errors,
                       samplingOnly=args.sampling_only, engineOnly=args.engine_only)
         evidence.save('verdict.json', result)
+        if format_plan:
+            (out / 'REPORT.md').write_text(format_load.markdown(evidence.clean(result)))
         metadata.update(endedAt=common.utc(), complete=complete, errors=errors)
         evidence.save('run.json', metadata)
         for sig, handler in old_handlers.items():
             signal.signal(sig, handler)
         signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
     print('Soak verdict: ' + result['verdict'], flush=True)
-    return 0 if result['verdict'] == 'PASS' else (130 if interrupted.is_set() else 1)
+    return 0 if result['verdict'] in ('PASS', 'pass') else (130 if interrupted.is_set() else 1)
 
 
 def main():

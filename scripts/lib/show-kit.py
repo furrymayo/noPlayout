@@ -27,6 +27,7 @@ PATHS = [
     "RUN-S1-ROWS.command", "S1.md", "scripts/lib/s1-rows.py", "scripts/lib/s1_common.py",
     "RUN-S1-D038-CLOCK.command", "scripts/lib/s1-clock-load.py",
     "RUN-M6-SOAK.command", "M6-SOAK.md", "scripts/lib/soak.py", "scripts/lib/soak-run.py",
+    "RUN-M6-FORMATS-LOAD.command", "M6-FORMATS-LOAD.md", "scripts/lib/format_load.py", "scripts/lib/format-load-run.py",
     "fixtures/test-shows/basketball-s1.show.json",
     "bin/noPlayout.app/Contents/MacOS/noplayout-app", "bin/noplayout-engine", "bin/noplayout-output",
     "bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer", "bin/host/ograf-host.js",

@@ -352,6 +352,8 @@ fn kit() -> Result<()> {
         "lib/s1-clock-load.py",
         "lib/soak.py",
         "lib/soak-run.py",
+        "lib/format_load.py",
+        "lib/format-load-run.py",
     ] {
         ditto(&root.join("scripts").join(f), &dest.join("scripts").join(f))?;
     }

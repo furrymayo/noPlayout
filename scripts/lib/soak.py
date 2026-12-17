@@ -153,12 +153,11 @@ def process_events(previous, current):
              'added': [list(i) for i in sorted(after - before)]}]
 
 
-def verdict(samples, oracle, complete, requested=7200):
+def measurements(samples, complete, requested):
+    """Shared memory/counter evidence, independent of soak length or oracle rate."""
     fail, review, rss = [], [], []
     if not complete:
         review.append('run interrupted or setup/drive/cleanup incomplete')
-    if requested < 7200:
-        review.append('short wiring run, not the two-hour soak')
     if not samples:
         review.append('no samples')
     else:
@@ -220,6 +219,13 @@ def verdict(samples, oracle, complete, requested=7200):
                         if n > baseline:
                             fail.append('output ' + counter + ' nonzero delta: ' + c['id'])
                         counters[key] = (baseline, n)
+    return fail, review, rss
+
+
+def verdict(samples, oracle, complete, requested=7200):
+    fail, review, rss = measurements(samples, complete, requested)
+    if requested < 7200:
+        review.append('short wiring run, not the two-hour soak')
     if not oracle or oracle.get('repeatBar') != 'zero' or not oracle.get('receiver'):
         review.append('strict receiver oracle unavailable')
     else:
