@@ -51,6 +51,8 @@ class S1KitTests(unittest.TestCase):
                     patch.object(driver, "RESULTS", root), \
                     patch.object(driver.subprocess, "Popen") as popen, \
                     patch.object(driver, "read_ndi_watch", return_value=watch):
+                popen.return_value.configure_mock(pid=1, returncode=0)
+                popen.return_value.poll.return_value = None
                 run = rows.Rows(engine, root, True)
                 # Both row call sites must supply the kit bin path. Re-enter the startup
                 # path for execute too, rather than letting an existing watcher hide it.
