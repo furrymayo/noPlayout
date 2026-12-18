@@ -68,12 +68,14 @@ class RendererStatsTest(unittest.TestCase):
         pump = load_regex("pump-triggers.py", "TRIG")
         for lines in [main, m4]:
             self.assertEqual(sum(pump.search(line) is not None for line in lines.splitlines()), 1)
-        # Only an open preview adds a third line, before the single shared-stderr write.
+        # Only an open preview adds a third line, before the single enqueue.
         source = (ROOT / "crates/noplayout-renderer/src/main.rs").read_text()
         block = source[source.index('let mut line = format!(\n                "noplayout-renderer: stats:'):]
         block = block[:block.index('if cef.has_program()')]
         self.assertIn('if preview_browser.is_some()', block)
-        self.assertEqual(block.count('write_all('), 1)
+        self.assertEqual(block.count('proto::stderr::global().record(line.into_bytes())'), 1)
+        self.assertNotIn('write_all(', block)
+        self.assertNotIn('stderr().lock()', block)
         self.assertIn('line.push_str(', block)
 
 

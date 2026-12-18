@@ -294,7 +294,7 @@ pub fn start(
                 },
                 Ordering::Relaxed,
             );
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-output: pacer thread policy variant {} -> {got}",
                 policy.name(),
             );
@@ -304,8 +304,12 @@ pub fn start(
             for j in joins {
                 match j.join() {
                     Ok(Ok(())) => {}
-                    Ok(Err(e)) => eprintln!("noplayout-output: sink close: {e}"),
-                    Err(_) => eprintln!("noplayout-output: sender thread panicked"),
+                    Ok(Err(e)) => {
+                        noplayout_proto::stderr_line!("noplayout-output: sink close: {e}")
+                    }
+                    Err(_) => {
+                        noplayout_proto::stderr_line!("noplayout-output: sender thread panicked")
+                    }
                 }
             }
             if cfg.frames.is_some() {
@@ -434,7 +438,9 @@ fn run(
                     }
                     let (probe, _) = reader.probe();
                     stats.active_inc.store(inc, Ordering::Relaxed);
-                    eprintln!("noplayout-output: reading ring {ring} (inc {inc}, mode {mode:?})");
+                    noplayout_proto::stderr_line!(
+                        "noplayout-output: reading ring {ring} (inc {inc}, mode {mode:?})"
+                    );
                     active = Some(Active {
                         reader,
                         inc,
@@ -522,7 +528,7 @@ fn run(
             if let Some(pseq) = a.probe.check(now, a.reader.probe()) {
                 // What the judge saw, for a stall nobody injected (CI hosts, R25).
                 let (latest, _) = a.reader.probe();
-                eprintln!(
+                noplayout_proto::stderr_line!(
                     "noplayout-output: PaintStall inc {} probe {pseq}: oldest unanswered {:?} \
                      ({} ms ago), latest probe {latest}, last paint {} ms ago, \
                      slots skipped {}, pacer late max {} ms",
@@ -567,7 +573,10 @@ fn run(
         let mut tc = clock::tc_k(cfg.u0_100ns, k, rate);
         let mut pick = history.get(delay).or(history.back()).cloned();
         if let Some(f) = cfg.fault.filter(|f| f.at == sent) {
-            eprintln!("noplayout-output: fault-inject {:?} at slot {k}", f.kind);
+            noplayout_proto::stderr_line!(
+                "noplayout-output: fault-inject {:?} at slot {k}",
+                f.kind
+            );
             match f.kind {
                 Kind::Repeat => delay += 1,
                 Kind::Skip => delay = delay.saturating_sub(1),
@@ -579,7 +588,7 @@ fn run(
                     // `timecode`/`keyTimecode` on the steps and `keyMismatch` on the pair.
                     tc = clock::tc_k(cfg.u0_100ns, k + 1, rate);
                 }
-                Kind::KeyPrev | Kind::Tear => {}
+                Kind::KeyPrev | Kind::Tear | Kind::ConfigureSleep(_) => {}
                 Kind::Block(..) => block_k.store(k, Ordering::Relaxed),
             }
             pick = history.get(delay).or(history.back()).cloned();

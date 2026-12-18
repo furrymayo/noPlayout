@@ -237,7 +237,7 @@ fn pump_guard_from(value: Option<&str>) -> Duration {
         Some(v) => match v.trim().parse::<u64>() {
             Ok(us) => Duration::from_micros(us),
             Err(_) => {
-                eprintln!(
+                noplayout_proto::stderr_line!(
                     "noplayout-renderer: NOPLAYOUT_CEF_PUMP_GUARD_US={v:?} ignored, default {} us",
                     PUMP_GUARD.as_micros()
                 );
@@ -349,7 +349,7 @@ fn hint_round_up_from(value: Option<&str>) -> bool {
         Some("1") => true,
         Some("0") => false,
         Some(v) => {
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-renderer: NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP={v:?} ignored, default {}",
                 if PUMP_HINT_ROUND_UP { "on" } else { "off" }
             );
@@ -550,7 +550,7 @@ fn spawn_begin_frames(
                 clock::TimingThread::BeginFrame,
                 rate.period_ns(),
             );
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-renderer: begin-frame thread policy variant {} -> {got}",
                 policy.name()
             );
@@ -638,12 +638,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 token,
                 proto::MonitorConfig::default(),
             ) {
-                eprintln!("noplayout-renderer: preview monitor socket not connected: {e}");
+                noplayout_proto::stderr_line!(
+                    "noplayout-renderer: preview monitor socket not connected: {e}"
+                );
             }
         }
-        None => eprintln!("noplayout-renderer: no monitor socket; the preview sends no frames"),
+        None => noplayout_proto::stderr_line!(
+            "noplayout-renderer: no monitor socket; the preview sends no frames"
+        ),
     }
-    eprintln!(
+    noplayout_proto::stderr_line!(
         "noplayout-renderer: channel {} slot {} up on CEF {}",
         opts.channel,
         opts.slot,
@@ -675,10 +679,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                         let _g = rx_lock.lock().unwrap_or_else(|p| p.into_inner());
                         let t = Instant::now();
                         if let Err(e) = proto::write_frame(&mut tx, &pong) {
-                            eprintln!("noplayout-renderer: send failed: {e}");
+                            noplayout_proto::stderr_line!("noplayout-renderer: send failed: {e}");
                         }
                         if t.elapsed() >= UI_BUSY_LOG {
-                            eprintln!(
+                            noplayout_proto::stderr_line!(
                                 "noplayout-renderer: a Pong write to the engine took {} ms",
                                 t.elapsed().as_millis()
                             );
@@ -701,7 +705,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let active = Arc::new(AtomicBool::new(false));
     let mut stop = Arc::new(AtomicBool::new(false));
     let due = Arc::new(BeginFrameDue::default());
-    eprintln!(
+    noplayout_proto::stderr_line!(
         "noplayout-renderer: compositor pin ({}) {}",
         cef_host::ENV_CEF_PIN_FRAMES,
         if cef_host::pin_frames_from_env() {
@@ -717,7 +721,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut next_pump = PumpPlan::new(Instant::now(), PumpTrigger::Fallback);
     let pump_guard = pump_guard();
     let hint_round_up = hint_round_up();
-    eprintln!(
+    noplayout_proto::stderr_line!(
         "noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) {}",
         if pump_guard.is_zero() {
             "off".to_string()
@@ -729,7 +733,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             )
         }
     );
-    eprintln!(
+    noplayout_proto::stderr_line!(
         "noplayout-renderer: pump hint round-up (NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP) {} (default {})",
         if hint_round_up { "on" } else { "off" },
         if PUMP_HINT_ROUND_UP { "on" } else { "off" }
@@ -759,10 +763,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
         if let Err(e) = proto::write_frame(tx, up) {
-            eprintln!("noplayout-renderer: send failed: {e}");
+            noplayout_proto::stderr_line!("noplayout-renderer: send failed: {e}");
         }
         if t.elapsed() >= UI_BUSY_LOG {
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-renderer: a write to the engine took {} ms",
                 t.elapsed().as_millis()
             );
@@ -781,7 +785,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             if let Some(ll) = late_lines.as_mut()
                 && ll.admit(late_ns, now_ns)
             {
-                eprintln!(
+                noplayout_proto::stderr_line!(
                     "noplayout-renderer: late begin-frame: +{} us after due @{}, last iteration \
                      handled {} ms, pump {} ms ago took {} us",
                     late_ns / 1000,
@@ -801,17 +805,23 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(Wake::Event(ev)) => {
                 match &ev {
                     Event::PageTerminated { status } => {
-                        eprintln!("noplayout-renderer: program page terminated: {status}");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-renderer: program page terminated: {status}"
+                        );
                     }
                     Event::PreviewTerminated { status } => {
                         // Not on air: the engine asks for a new one; drop the dead browser.
-                        eprintln!("noplayout-renderer: preview page terminated: {status}");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-renderer: preview page terminated: {status}"
+                        );
                         if let Some(p) = preview_browser.take() {
                             p.close();
                         }
                     }
                     Event::PreviewLoaded { http_status } => {
-                        eprintln!("noplayout-renderer: preview page loaded ({http_status})");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-renderer: preview page loaded ({http_status})"
+                        );
                     }
                     _ => {}
                 }
@@ -830,7 +840,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 }
                 match cef.open_program(&cfg) {
                     Ok(()) => {
-                        eprintln!(
+                        noplayout_proto::stderr_line!(
                             "noplayout-renderer: program page {} mode {:?} {} (begin-frame lead {} us)",
                             cfg.url,
                             cfg.mode,
@@ -863,7 +873,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                         config = Some(cfg);
                     }
                     Err(why) => {
-                        eprintln!("noplayout-renderer: configure failed: {why}");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-renderer: configure failed: {why}"
+                        );
                         send(&mut tx, &Up::Event(Event::ConfigureFailed { why }));
                     }
                 }
@@ -873,7 +885,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 // the active renderer never hosts a preview.
                 if a && let Some(p) = preview_browser.take() {
                     p.close();
-                    eprintln!("noplayout-renderer: preview browser closed (Role active)");
+                    noplayout_proto::stderr_line!(
+                        "noplayout-renderer: preview browser closed (Role active)"
+                    );
                     send(&mut tx, &Up::Event(Event::PreviewClosed));
                 }
                 active.store(a, Ordering::Relaxed);
@@ -892,7 +906,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     config.is_some(),
                     url.is_some(),
                 ) {
-                    eprintln!("noplayout-renderer: open preview refused: {why}");
+                    noplayout_proto::stderr_line!(
+                        "noplayout-renderer: open preview refused: {why}"
+                    );
                     send(
                         &mut tx,
                         &Up::Event(Event::PreviewFailed { why: why.into() }),
@@ -903,7 +919,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     // rather than reported "already open" (R-D2 #6).
                     if let Some(p) = preview_browser.take() {
                         p.close();
-                        eprintln!("noplayout-renderer: preview browser reopened on request");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-renderer: preview browser reopened on request"
+                        );
                     }
                     {
                         let (w, h) = config
@@ -911,11 +929,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                             .map_or((1920, 1080), |c| (c.format.width, c.format.height));
                         match preview::Preview::open(preview_shared.clone(), &url, w, h) {
                             Ok(p) => {
-                                eprintln!("noplayout-renderer: preview browser open on {url}");
+                                noplayout_proto::stderr_line!(
+                                    "noplayout-renderer: preview browser open on {url}"
+                                );
                                 preview_browser = Some(p);
                             }
                             Err(why) => {
-                                eprintln!("noplayout-renderer: open preview failed: {why}");
+                                noplayout_proto::stderr_line!(
+                                    "noplayout-renderer: open preview failed: {why}"
+                                );
                                 send(&mut tx, &Up::Event(Event::PreviewFailed { why }));
                             }
                         }
@@ -925,26 +947,32 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(Wake::Down(Down::ClosePreview)) => {
                 if let Some(p) = preview_browser.take() {
                     p.close();
-                    eprintln!("noplayout-renderer: preview browser closed (ClosePreview)");
+                    noplayout_proto::stderr_line!(
+                        "noplayout-renderer: preview browser closed (ClosePreview)"
+                    );
                 }
                 send(&mut tx, &Up::Event(Event::PreviewClosed));
             }
             Ok(Wake::Down(
                 Down::Activate { .. } | Down::ConfigureOutput(_) | Down::NdiCheckAgain,
             )) => {
-                eprintln!("noplayout-renderer: output-only message ignored");
+                noplayout_proto::stderr_line!("noplayout-renderer: output-only message ignored");
             }
             Ok(Wake::Down(Down::HangPage { ms })) => {
-                eprintln!("noplayout-renderer: hanging the program page for {ms} ms (fault K3)");
+                noplayout_proto::stderr_line!(
+                    "noplayout-renderer: hanging the program page for {ms} ms (fault K3)"
+                );
                 cef.run_script(&hang_script(ms));
             }
             Ok(Wake::Down(Down::HangUi { ms })) => {
-                eprintln!("noplayout-renderer: hanging the CEF UI thread for {ms} ms (fault K4)");
+                noplayout_proto::stderr_line!(
+                    "noplayout-renderer: hanging the CEF UI thread for {ms} ms (fault K4)"
+                );
                 std::thread::sleep(Duration::from_millis(u64::from(ms)));
             }
             Ok(Wake::Down(Down::Shutdown)) => break ExitCode::SUCCESS,
             Ok(Wake::Closed(why)) => {
-                eprintln!(
+                noplayout_proto::stderr_line!(
                     "noplayout-renderer: control socket closed ({why}); shutting down in {} s",
                     ORPHAN_GRACE.as_secs()
                 );
@@ -1005,8 +1033,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                             .map_or(0, |s| t_pump.saturating_duration_since(s).as_micros()),
                         utc_ms(),
                     );
-                    let _ =
-                        std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
+                    proto::stderr::global().record(line.into_bytes());
                 }
                 if let Some(since) = deferred_since.take() {
                     let painted = cef
@@ -1025,10 +1052,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                             last_pump_took.as_micros(),
                             utc_ms(),
                         );
-                        let _ = std::io::Write::write_all(
-                            &mut std::io::stderr().lock(),
-                            line.as_bytes(),
-                        );
+                        proto::stderr::global().record(line.into_bytes());
                     }
                 }
             }
@@ -1036,8 +1060,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.
         if stats_every.is_some_and(|e| last_stats.elapsed() >= e) && cef.has_program() {
             last_stats = Instant::now();
-            // One write(2): the engine's tracing lines share this stderr (see
-            // noplayout-output's `late::whole_line`); `eprintln!` would let one land mid-line.
+            // Enqueue complete lines; no shared stderr lock on the UI thread.
             let mut line = format!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
@@ -1080,7 +1103,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     utc_ms(),
                 ));
             }
-            let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
+            proto::stderr::global().record(line.into_bytes());
         }
         if cef.has_program() {
             let now = clock::mono_ns();
@@ -1107,7 +1130,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     && now.saturating_sub(last) >= 1_000_000_000
                 {
                     probe_gap_logged = last;
-                    eprintln!(
+                    noplayout_proto::stderr_line!(
                         "noplayout-renderer: paint probe {seq:?}: no paint for {} ms \
                          (paints {}, dropped {})",
                         now.saturating_sub(last) / 1_000_000,
@@ -1126,7 +1149,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         // K4 reads this thread's latency: name what held it for 200 ms or more (CI diagnosis).
         let total = t_iter.elapsed();
         if total >= UI_BUSY_LOG {
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-renderer: UI thread busy {} ms ({what}: {} ms; CEF work and probe: {} ms)",
                 total.as_millis(),
                 handled.as_millis(),
@@ -1144,7 +1167,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         p.close_and_wait(|| cef.pump());
     }
     cef.shutdown();
-    eprintln!("noplayout-renderer: stopped");
+    noplayout_proto::stderr_line!("noplayout-renderer: stopped");
     Ok(code)
 }
 
