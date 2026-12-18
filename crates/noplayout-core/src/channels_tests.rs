@@ -8,6 +8,8 @@ mod error_tests;
 mod failure_tests;
 #[path = "channels_launch_tests.rs"]
 mod launch_tests;
+#[path = "channels_poison_tests.rs"]
+mod poison_tests;
 #[path = "channels_preview_tests.rs"]
 mod preview_tests;
 #[path = "channels_settings_tests.rs"]
@@ -231,9 +233,160 @@ impl Rig {
     }
 }
 
+/// What a fake program page does with one action or snapshot under the poison-test markers in
+/// the rig root (`channels_poison_tests.rs`). No marker: answer at once, as before.
+///
+/// - `poison` holds a `customAction` id that hangs the page for good, the way a graphic's
+///   endless loop blocks a real page's main thread: no beat, no answer, no `Synced`. It hangs
+///   on the live `Action` and on a `Snapshot` journal entry of that id that is not
+///   `quarantined` (the page replays it). `poison-inc` (space-separated) limits the hang to
+///   those incarnations.
+/// - `slow-action` holds lines `<id> <ms>` (every incarnation) or `<id> <ms> <inc>` (that one):
+///   the page stays silent (no beat) that long, then answers 200 and beats again (a valid long
+///   action); `slow-load` holds `<ms>` (a slow load).
+/// - `stall-after-apply` holds `<id> <inc>`: that incarnation applies the action (one beat with
+///   it as `lastAppliedSeq`), then freezes without answering, as a page does when something
+///   after the action (a checkpoint tail, a CPU stall) stops it.
+///
+/// Every hang is appended to the rig's `events.jsonl` as `{"pageEvent":"hung","inc":…,
+/// "seq":…,"replay":…}`: the test's own evidence of which incarnation entered which action,
+/// live or as replay. It is test-side only; the engine never reads it.
+mod page_markers {
+    use serde_json::Value;
+    use std::path::{Path, PathBuf};
+
+    pub enum Act {
+        Answer,
+        Hang,
+        Slow(u64),
+        /// Apply (beat the seq as applied), then freeze without answering.
+        StallAfterApply,
+    }
+
+    pub fn root() -> Option<PathBuf> {
+        let log = PathBuf::from(std::env::var("C0_FAKE_LOG").ok()?);
+        Some(log.parent()?.to_path_buf())
+    }
+
+    fn read(root: &Path, name: &str) -> Option<String> {
+        std::fs::read_to_string(root.join(name))
+            .ok()
+            .map(|s| s.trim().to_owned())
+    }
+
+    fn poisons(root: &Path, inc: Option<u64>, id: &Value) -> bool {
+        let Some(poison) = read(root, "poison") else {
+            return false;
+        };
+        let incs = read(root, "poison-inc");
+        id == poison.as_str()
+            && incs.is_none_or(|l| {
+                l.split_whitespace()
+                    .any(|i| i.parse::<u64>().ok() == inc && inc.is_some())
+            })
+    }
+
+    /// The live `Action` `v`.
+    pub fn action(root: &Path, inc: Option<u64>, v: &Value) -> Act {
+        if v["method"] == "customAction" {
+            if let Some(s) = read(root, "stall-after-apply")
+                && let Some((id, i)) = s.split_once(' ')
+                && v["params"]["id"] == id
+                && inc.is_some_and(|inc| i.trim().parse::<u64>().ok() == Some(inc))
+            {
+                return Act::StallAfterApply;
+            }
+            if poisons(root, inc, &v["params"]["id"]) {
+                return Act::Hang;
+            }
+            if let Some(ms) = slow_ms(root, inc, &v["params"]["id"]) {
+                return Act::Slow(ms);
+            }
+        }
+        if v["method"] == "load"
+            && let Some(ms) = read(root, "slow-load").and_then(|s| s.parse().ok())
+        {
+            return Act::Slow(ms);
+        }
+        Act::Answer
+    }
+
+    /// `slow-action` lines are `<id> <ms>` or `<id> <ms> <inc>`; a line naming this
+    /// incarnation wins over one that names none.
+    fn slow_ms(root: &Path, inc: Option<u64>, id: &Value) -> Option<u64> {
+        let s = read(root, "slow-action")?;
+        let mut any = None;
+        for line in s.lines() {
+            let mut w = line.split_whitespace();
+            let (Some(l_id), Some(Ok(ms))) = (w.next(), w.next().map(str::parse::<u64>)) else {
+                continue;
+            };
+            if id != l_id {
+                continue;
+            }
+            match w.next().map(str::parse::<u64>) {
+                None => any = any.or(Some(ms)),
+                Some(Ok(i)) if Some(i) == inc => return Some(ms),
+                Some(_) => {}
+            }
+        }
+        any
+    }
+
+    /// The first non-quarantined poison entry a `Snapshot` would replay, if any.
+    pub fn snapshot(root: &Path, inc: Option<u64>, v: &Value) -> Option<u64> {
+        entries(v)
+            .filter(|e| poisons(root, inc, &e["params"]["id"]))
+            .filter_map(|e| e["seq"].as_u64())
+            .min()
+    }
+
+    /// A `Snapshot` that replays a `slow-action` entry is as slow to apply as the live action.
+    pub fn snapshot_slow(root: &Path, inc: Option<u64>, v: &Value) -> Option<u64> {
+        entries(v).find_map(|e| slow_ms(root, inc, &e["params"]["id"]))
+    }
+
+    /// The `customAction` journal entries a `Snapshot` replays (quarantined ones are skipped).
+    fn entries(v: &Value) -> impl Iterator<Item = &Value> {
+        v["layers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(v.get("cued").filter(|c| !c.is_null()))
+            .flat_map(|l| l["journal"].as_array().into_iter().flatten())
+            .filter(|e| e["method"] == "customAction" && e["quarantined"] != true)
+    }
+
+    pub fn log_hang(root: &Path, inc: Option<u64>, seq: u64, replay: bool) {
+        log(
+            root,
+            serde_json::json!({"pageEvent": "hung", "inc": inc, "seq": seq, "replay": replay}),
+        );
+    }
+
+    pub fn log_stall(root: &Path, inc: Option<u64>, seq: u64) {
+        log(
+            root,
+            serde_json::json!({"pageEvent": "stalledAfterApply", "inc": inc, "seq": seq}),
+        );
+    }
+
+    fn log(root: &Path, line: Value) {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(root.join("events.jsonl"))
+        {
+            let _ = f.write_all(format!("{line}\n").as_bytes());
+        }
+    }
+}
+
 /// A fake host page (ADR 0124 tests): registers on the rig's host bus with `role` (and the
 /// program identity when given), answers every `Snapshot` with `Synced`, every `Action` with a
 /// 200 `Result`, and beats every 100 ms with the newest applied seq. It never runs a graphic.
+/// A program page also follows the poison-test markers ([`page_markers`]).
 /// Runs on its own thread with its own small runtime: the fake child's control loop is
 /// synchronous.
 fn fake_page(
@@ -258,6 +411,7 @@ fn fake_page(
                 return;
             };
             let mut reg = json!({"type":"Register","channel":channel,"role":role,"hostVersion":"0.0.1"});
+            let inc = identity.as_ref().map(|(i, _)| *i);
             if let Some((inc, token)) = identity {
                 reg["inc"] = json!(inc);
                 reg["token"] = json!(token);
@@ -268,29 +422,83 @@ fn fake_page(
             let mut applied = 0u64;
             let mut n = 0u64;
             let mut beats = tokio::time::interval(Duration::from_millis(100));
+            // Poison-test markers apply to program pages only.
+            let markers = (role == "program")
+                .then(page_markers::root)
+                .flatten();
+            // Hung for good on this seq: silent, answers nothing (the socket stays open).
+            let mut hung: Option<u64> = None;
+            // A slow action: silent until then, then this result and its seq.
+            let mut slow: Option<(tokio::time::Instant, Value, u64)> = None;
             loop {
                 tokio::select! {
                     _ = beats.tick() => {
                         if !run.load(Ordering::Relaxed) { return; }
+                        if hung.is_some() { continue; }
+                        if let Some((due, ..)) = &slow {
+                            if tokio::time::Instant::now() < *due { continue; }
+                            let (_, result, seq) = slow.take().unwrap();
+                            applied = applied.max(seq);
+                            if ws.send(Message::Text(result.to_string().into())).await.is_err() { return; }
+                        }
                         n += 1;
                         let beat = json!({"type":"Beat","n":n,"rafCount":n,"lagMs":1.0,"lastAppliedSeq":applied});
                         if ws.send(Message::Text(beat.to_string().into())).await.is_err() { return; }
                     }
                     msg = ws.next() => {
                         let Some(Ok(Message::Text(t))) = msg else { return };
+                        if hung.is_some() { continue; }
                         let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
                         match v["type"].as_str() {
                             Some("Snapshot") => {
-                                applied = applied.max(v["lastSeq"].as_u64().unwrap_or(0));
+                                if let Some(root) = &markers
+                                    && let Some(seq) = page_markers::snapshot(root, inc, &v)
+                                {
+                                    page_markers::log_hang(root, inc, seq, true);
+                                    hung = Some(seq);
+                                    continue;
+                                }
+                                let last = v["lastSeq"].as_u64().unwrap_or(0);
+                                if let Some(root) = &markers
+                                    && let Some(ms) = page_markers::snapshot_slow(root, inc, &v)
+                                {
+                                    let due = tokio::time::Instant::now() + Duration::from_millis(ms);
+                                    let synced = json!({"type":"Synced","seq":applied.max(last)});
+                                    slow = Some((due, synced, last));
+                                    continue;
+                                }
+                                applied = applied.max(last);
                                 let synced = json!({"type":"Synced","seq":applied});
                                 if ws.send(Message::Text(synced.to_string().into())).await.is_err() { return; }
                             }
                             Some("Action") => {
                                 let seq = v["seq"].as_u64().unwrap_or(0);
-                                applied = applied.max(seq);
                                 let mut result = json!({"type":"Result","seq":seq,"instanceId":v["instanceId"],
                                     "generation":v["generation"],"statusCode":200});
                                 if v["method"] == "playAction" { result["currentStep"] = json!(0); }
+                                match markers.as_ref().map(|root| (root, page_markers::action(root, inc, &v))) {
+                                    Some((root, page_markers::Act::Hang)) => {
+                                        page_markers::log_hang(root, inc, seq, false);
+                                        hung = Some(seq);
+                                        continue;
+                                    }
+                                    Some((_, page_markers::Act::Slow(ms))) => {
+                                        let due = tokio::time::Instant::now() + Duration::from_millis(ms);
+                                        slow = Some((due, result, seq));
+                                        continue;
+                                    }
+                                    Some((root, page_markers::Act::StallAfterApply)) => {
+                                        applied = applied.max(seq);
+                                        n += 1;
+                                        let beat = json!({"type":"Beat","n":n,"rafCount":n,"lagMs":1.0,"lastAppliedSeq":applied});
+                                        if ws.send(Message::Text(beat.to_string().into())).await.is_err() { return; }
+                                        page_markers::log_stall(root, inc, seq);
+                                        hung = Some(seq);
+                                        continue;
+                                    }
+                                    _ => {}
+                                }
+                                applied = applied.max(seq);
                                 if ws.send(Message::Text(result.to_string().into())).await.is_err() { return; }
                             }
                             _ => {}
@@ -498,6 +706,26 @@ fn fake_child_process() {
                     held = Some((due, ack));
                 } else {
                     proto::write_frame(&mut stream, &ack).unwrap();
+                }
+            }
+            // Poison tests: a K2g on demand. The test writes the active incarnation to
+            // `paint-stall` and sends `NdiCheckAgain`; the output reports one `PaintStall` for
+            // it (a real output re-reports a continuing stall; once is enough for the engine).
+            Down::NdiCheckAgain if role == "output" && root.join("paint-stall").exists() => {
+                let inc = fs::read_to_string(root.join("paint-stall"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u64>().ok());
+                let _ = fs::remove_file(root.join("paint-stall"));
+                if let Some(inc) = inc {
+                    record(
+                        &mut log,
+                        serde_json::json!({"pid":pid,"role":role,"paintStall":inc,"order":order}),
+                    );
+                    proto::write_frame(
+                        &mut stream,
+                        &Up::Event(Event::PaintStall { inc, probe_seq: 1 }),
+                    )
+                    .unwrap();
                 }
             }
             Down::NdiCheckAgain
