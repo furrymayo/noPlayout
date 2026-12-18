@@ -54,7 +54,16 @@ fn t2_real_output_pongs_with_blocked_stderr() {
     let mut previous = Instant::now();
     let (result_tx, result_rx) = mpsc::channel();
     let send = std::thread::spawn(move || {
+        // Match the engine heartbeat's timer driver. std::thread::sleep is timer-
+        // coalesced on background macOS runners and can itself exceed 200 ms,
+        // independently of a healthy output's measured Pong round trip.
+        let timer = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         let mut seq = 0;
+        let mut max_flood = Duration::ZERO;
+        let mut max_pong = Duration::ZERO;
         loop {
             seq += 1;
             let tick = Instant::now();
@@ -69,6 +78,8 @@ fn t2_real_output_pongs_with_blocked_stderr() {
                     return;
                 }
             }
+            max_flood = max_flood.max(tick.elapsed());
+            let ping_at = Instant::now();
             if proto::write_frame(&mut &*stream, &Down::Ping { seq }).is_err() {
                 return;
             }
@@ -78,11 +89,14 @@ fn t2_real_output_pongs_with_blocked_stderr() {
                 )));
                 return;
             }
+            max_pong = max_pong.max(ping_at.elapsed());
             if start.elapsed() >= Duration::from_secs(3) {
-                let _ = result_tx.send(Ok((seq, max_gap)));
+                let _ = result_tx.send(Ok((seq, max_gap, max_flood, max_pong)));
                 return;
             }
-            std::thread::sleep(Duration::from_millis(100).saturating_sub(tick.elapsed()));
+            timer.block_on(async {
+                tokio::time::sleep(Duration::from_millis(100).saturating_sub(tick.elapsed())).await;
+            });
         }
     });
     // Also bounds a synchronous control loop stuck before it reaches the Ping.
@@ -92,11 +106,11 @@ fn t2_real_output_pongs_with_blocked_stderr() {
     send.join().unwrap();
     reader.join().unwrap();
     drain.join().unwrap();
-    let (pings, gap) = result
+    let (pings, gap, flood, pong) = result
         .expect("control loop blocked on stderr")
         .expect("Pong within 200 ms");
     println!(
-        "T2: {pings} Pings, max start interval {gap:?}, duration {:?}, sink delay 600 ms",
+        "T2: {pings} Pings, max start interval {gap:?}, max flood send {flood:?}, max Pong round trip {pong:?}, duration {:?}, sink delay 600 ms",
         start.elapsed()
     );
     assert!(
