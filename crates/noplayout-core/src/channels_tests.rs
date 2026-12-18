@@ -396,6 +396,7 @@ fn fake_child_process() {
             token,
         })
     };
+    let hello_at = noplayout_frames::clock::mono_ns();
     proto::write_frame(&mut stream, &Up::Hello(hello)).unwrap();
     fn record(log: &mut fs::File, value: serde_json::Value) {
         // One append write per record: output and both renderer processes share this file.
@@ -418,6 +419,13 @@ fn fake_child_process() {
     // `fake-pages` marker (ADR 0124 tests): run the pages a real renderer would.
     let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
     let root = log_path.parent().unwrap().to_path_buf();
+    if root.join("k6-record-hello").exists() {
+        fs::write(
+            root.join(format!("pong-origin-{pid}.txt")),
+            hello_at.to_string(),
+        )
+        .unwrap();
+    }
     let pages = root.join("fake-pages").exists();
     // Opt-in receipt evidence for the configure-timeout test, never events.jsonl.
     let mut ping_log = root.join("ping-log").exists().then(|| {

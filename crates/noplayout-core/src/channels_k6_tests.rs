@@ -50,28 +50,37 @@ async fn t4_slow_configure_startup_live_and_respawn_remain_configured() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t5_fake_three_second_configure_is_recycled() {
-    let _fork = crate::FORK_GUARD.read().await;
+    let _fork = crate::FORK_GUARD.write().await;
     let r = Rig::start();
+    fs::write(r.root.join("ping-log"), "").unwrap();
+    fs::write(r.root.join("k6-record-hello"), "").unwrap();
     let mut spec = r.spec("1");
     spec.output.ndi.as_mut().unwrap().name = "K6-SLEEP-3000".into();
     r.manager.add(spec).await.unwrap();
-    let log = r
-        .wait_log("configure sleep receipt", |rows| {
-            rows.iter().any(|v| v["configureSleepNs"].is_u64())
-        })
-        .await;
-    let receipt = log
-        .iter()
-        .find_map(|v| v["configureSleepNs"].as_u64())
-        .unwrap();
+    let pid = output_pid(&r);
     let at = detected(&r, "K6").await;
+    // Configure delivery can queue behind a Ping on a loaded host. Its receipt
+    // timestamp is NOT K6's silence origin. This fake answers every recorded Ping
+    // before it enters the blocking configure; the killed process cannot add more.
+    let pings = fs::read_to_string(r.root.join(format!("pings-{pid}.txt"))).unwrap();
+    let last_pong: u64 = pings
+        .lines()
+        .last()
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            // Configure can be selected before the first periodic Ping. ChildHandle
+            // then uses its Hello-initialized silence clock, not configure receipt.
+            fs::read_to_string(r.root.join(format!("pong-origin-{pid}.txt"))).unwrap()
+        })
+        .parse()
+        .unwrap();
     r.stop().await;
-    let measured = Duration::from_nanos(at - receipt);
+    let measured = Duration::from_nanos(at.checked_sub(last_pong).unwrap());
     println!(
-        "T5 fake output: K6 {measured:?} after configure receipt, process-only upper tolerance 2.9 s"
+        "T5 fake output: K6 {measured:?} after last answered Ping (Pong IPC tolerance), process-only upper tolerance 2.9 s"
     );
     assert!(
-        measured >= Duration::from_millis(2400),
+        measured > Duration::from_millis(2500),
         "premature configure K6: {measured:?}"
     );
     assert!(
@@ -214,7 +223,9 @@ fn output_restarts(r: &Rig) -> u64 {
 
 #[tokio::test]
 async fn t1_engine_stderr_does_not_stall_real_child_heartbeat() {
-    let _fork = crate::FORK_GUARD.read().await;
+    // Isolate the 200 ms timing proof from the full suite's other fake processes.
+    // This does not retry or relax the heartbeat bound.
+    let _fork = crate::FORK_GUARD.write().await;
     let r = Rig::start();
     fs::write(r.root.join("ping-log"), "").unwrap();
     r.manager.add(r.spec("1")).await.unwrap();
