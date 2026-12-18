@@ -2814,11 +2814,13 @@ name = "noplayout-output"
 version = "0.0.1"
 dependencies = [
  "interprocess",
+ "noplayout-core",
  "noplayout-frames",
  "noplayout-ndi",
  "noplayout-oracle",
  "noplayout-pixels",
  "noplayout-proto",
+ "tokio",
 ]
 
 [[package]]

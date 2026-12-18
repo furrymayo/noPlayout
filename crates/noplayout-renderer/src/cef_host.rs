@@ -486,7 +486,7 @@ impl Cef {
                 std::thread::sleep(Duration::from_millis(5));
             }
             if !self.shared.closed.load(Ordering::Acquire) {
-                eprintln!(
+                noplayout_proto::stderr_line!(
                     "noplayout-renderer: browser did not close within 3 s; shutting CEF down"
                 );
             }
@@ -551,7 +551,7 @@ wrap_app! {
             // Chromium hands `--disable-features` to the processes it launches itself.
             if process_type.is_none_or(|t| t.as_slice().is_none()) {
                 let listed = append_quiet_switches(command_line);
-                eprintln!("noplayout-renderer: chromium switches: {listed}");
+                noplayout_proto::stderr_line!("noplayout-renderer: chromium switches: {listed}");
             }
         }
 

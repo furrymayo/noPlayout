@@ -6,6 +6,7 @@
 //! one-slot delay line (constant extra latency the oracle cannot see) so that `skip` and `tear`
 //! have a later paint to use; `repeat`/`skip`/`backwards` change that delay permanently
 //! (+1, −1, +3), so each produces exactly one discontinuity.
+//! `configure-sleep:<ms>` is separate: a control-thread-only stall, without that delay line.
 
 use crate::sink::Plane;
 use std::sync::Arc;
@@ -21,6 +22,8 @@ pub enum Kind {
     Tear,
     TcBump,
     Block(Plane, u64),
+    /// Control-thread configure stall (K6); no per-frame fault or delay line.
+    ConfigureSleep(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +37,15 @@ pub struct Fault {
 pub type SubmitHook = Arc<dyn Fn(Plane, u64) + Send + Sync>;
 
 pub fn parse(s: &str) -> Result<Fault, String> {
+    if let Some(ms) = s.strip_prefix("configure-sleep:") {
+        let ms = ms
+            .parse::<u64>()
+            .map_err(|_| "bad configure-sleep duration".to_owned())?;
+        return Ok(Fault {
+            kind: Kind::ConfigureSleep(ms),
+            at: u64::MAX,
+        });
+    }
     let bad = || format!("bad {ENV} value {s}: expected <kind>@<slot>[:<ms>]");
     let (kind, rest) = s.split_once('@').ok_or_else(bad)?;
     let (at, ms) = match rest.split_once(':') {
@@ -68,6 +80,22 @@ pub fn from_env() -> Result<Option<Fault>, String> {
     parse(&v).map(Some)
 }
 
+/// Deliberately blocks the *existing* control-thread configure path, feature-only.
+/// Never move configure onto another thread to make this hook pass.
+pub fn before_configure(fault: Option<Fault>) {
+    #[cfg(feature = "fault-inject")]
+    if let Some(Fault {
+        kind: Kind::ConfigureSleep(ms),
+        ..
+    }) = fault
+    {
+        noplayout_proto::stderr_line!("noplayout-output: fault-inject: configure sleep {ms} ms");
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    #[cfg(not(feature = "fault-inject"))]
+    let _ = fault;
+}
+
 /// Injection 8: block `plane`'s sender for `ms` before submitting the slot that carries
 /// index `at` (slot numbers in the hook are output `k`; the pacer translates).
 ///
@@ -84,7 +112,7 @@ pub fn submit_hook(plane: Plane, ms: u64, k_at: Arc<std::sync::atomic::AtomicU64
         // `submit` (latest-wins displaces it on a slow host; CI macos-arm64 hit that).
         let at = k_at.load(Ordering::Relaxed);
         if p == plane && at != u64::MAX && k >= at && !fired.swap(true, Ordering::Relaxed) {
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-output: fault-inject: blocking {} submit for {ms} ms (slot {k})",
                 p.label()
             );
@@ -99,6 +127,15 @@ mod tests {
 
     #[test]
     fn parses_every_kind() {
+        assert_eq!(
+            parse("configure-sleep:3000").unwrap(),
+            Fault {
+                kind: Kind::ConfigureSleep(3000),
+                at: u64::MAX
+            }
+        );
+        assert!(parse("configure-sleep:nope").is_err());
+        assert!(parse("configure-sleep:-1").is_err());
         assert_eq!(
             parse("repeat@300").unwrap(),
             Fault {

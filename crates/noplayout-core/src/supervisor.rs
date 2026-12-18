@@ -58,6 +58,19 @@ const ENV_FAULT_INJECT: &str = "NOPLAYOUT_FAULT_INJECT";
 const BEAT_DEADLINE: Duration = Duration::from_millis(500);
 const BEAT_DEADLINE_LOADING: Duration = Duration::from_millis(2000);
 const PONG_DEADLINE: Duration = Duration::from_millis(500);
+/// K6 only, while ConfigureOutput is in flight: noplayout-output's REBUILD_DRAIN
+/// (1.5 s, ndi_sink.rs) + 1 s. A missing acknowledgement cannot extend this window.
+const CONFIGURE_PONG_DEADLINE: Duration = Duration::from_millis(2500);
+
+fn output_pong_deadline(configure_sent: Option<Instant>, now: Instant) -> Duration {
+    if configure_sent
+        .is_some_and(|sent| now.saturating_duration_since(sent) <= CONFIGURE_PONG_DEADLINE)
+    {
+        CONFIGURE_PONG_DEADLINE
+    } else {
+        PONG_DEADLINE
+    }
+}
 /// K4: CEF UI-thread latency limit (§2.13.1).
 const UI_LATENCY_LIMIT: Duration = Duration::from_millis(500);
 /// Renderer start-up bound (D-028, ADR 0075): until the active renderer's first `PageLoaded`,
@@ -299,6 +312,7 @@ struct Output {
     handle: ChildHandle,
     events: Option<mpsc::UnboundedReceiver<Event>>,
     since: Instant,
+    configure_sent: Option<Instant>,
 }
 
 struct Renderer {
@@ -515,6 +529,7 @@ impl Supervisor {
                 events: handle.take_events(),
                 handle,
                 since: Instant::now(),
+                configure_sent: None,
             }),
             output_generation: 0,
             output_recycles: VecDeque::new(),
@@ -669,6 +684,9 @@ impl Supervisor {
             return ConfigureOutcome::Lost;
         }
         self.config_ack = Some((config, tx));
+        if let Some(out) = &mut self.output {
+            out.configure_sent = Some(Instant::now());
+        }
         let timeout = tokio::time::sleep(Duration::from_secs(5));
         tokio::pin!(timeout);
         let outcome = loop {
@@ -736,9 +754,10 @@ impl Supervisor {
     }
 
     /// `Down::ConfigureOutput` (M2-D2): after the output's `Hello` and after every respawn.
-    async fn configure_output(&self) {
-        if let Some(out) = &self.output {
+    async fn configure_output(&mut self) {
+        if let Some(out) = &mut self.output {
             crate::outputs::configure(&out.handle, &self.env.output_config).await;
+            out.configure_sent = Some(Instant::now());
         }
     }
 
@@ -937,6 +956,9 @@ impl Supervisor {
     async fn output_event(&mut self, ev: Event) {
         match ev {
             Event::OutputConfigured { config, ok, why } => {
+                if let Some(out) = &mut self.output {
+                    out.configure_sent = None;
+                }
                 if self
                     .config_ack
                     .as_ref()
@@ -1008,7 +1030,7 @@ impl Supervisor {
     async fn check(&mut self) {
         if let Some(o) = &self.output
             && o.since.elapsed() > PONG_DEADLINE
-            && o.handle.pong_age() > PONG_DEADLINE
+            && o.handle.pong_age() > output_pong_deadline(o.configure_sent, Instant::now())
         {
             tracing::error!(
                 "K6: the output process has not answered for {:?}",
@@ -1550,6 +1572,7 @@ impl Supervisor {
             events: handle.take_events(),
             handle,
             since: Instant::now(),
+            configure_sent: None,
         });
         self.configure_output().await;
         if let Some(a) = &self.active {
@@ -2087,6 +2110,10 @@ fn k3b_step(
         Some(Standby { stale: false, .. }) => K3bStep::K3a,
     }
 }
+
+#[cfg(test)]
+#[path = "supervisor_k6_tests.rs"]
+mod k6_tests;
 
 #[cfg(test)]
 mod tests {

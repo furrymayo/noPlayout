@@ -405,7 +405,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
                     _ => "Couldn't start the remote control listener.".into(),
                 };
                 tracing::error!(%reason, "no public listener; the app reaches the engine on the private origin");
-                eprintln!(
+                noplayout_proto::stderr_line!(
                     "noplayout-engine: {reason} Remote control is off until the port is changed in Settings."
                 );
                 println!(

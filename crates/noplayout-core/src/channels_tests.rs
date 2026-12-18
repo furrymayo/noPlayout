@@ -6,6 +6,8 @@ mod contract_tests;
 mod error_tests;
 #[path = "channels_failure_tests.rs"]
 mod failure_tests;
+#[path = "channels_k6_tests.rs"]
+mod k6_tests;
 #[path = "channels_launch_tests.rs"]
 mod launch_tests;
 #[path = "channels_preview_tests.rs"]
@@ -450,6 +452,9 @@ fn fake_child_process() {
                     log.write_all(format!("{}\n", noplayout_frames::clock::mono_ns()).as_bytes())
                         .unwrap();
                 }
+                if root.join(format!("k6-silent-{role}")).exists() {
+                    continue;
+                }
                 proto::write_frame(
                     &mut stream,
                     &Up::Pong(proto::Pong {
@@ -470,6 +475,15 @@ fn fake_child_process() {
                     proto::write_frame(&mut stream, &ack).unwrap();
                 }
                 let name = config.ndi.as_ref().map(|n| n.name.as_str()).unwrap_or("");
+                // K6 regressions deliberately block the same control thread as a real
+                // ConfigureOutput, rather than delaying just the ack as DELAY does.
+                if let Some(ms) = name.strip_prefix("K6-SLEEP-") {
+                    record(
+                        &mut log,
+                        serde_json::json!({"pid":pid,"configureSleepNs":noplayout_frames::clock::mono_ns()}),
+                    );
+                    std::thread::sleep(Duration::from_millis(ms.parse().unwrap()));
+                }
                 if name == "TIMEOUT" {
                     continue;
                 }

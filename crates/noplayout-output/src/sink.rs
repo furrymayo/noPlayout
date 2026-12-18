@@ -338,7 +338,7 @@ impl Lane {
                     let last = lane.blocked_log_ns.load(Ordering::Relaxed);
                     if since.saturating_sub(last) >= 1_000_000_000 {
                         lane.blocked_log_ns.store(since, Ordering::Relaxed);
-                        eprintln!(
+                        noplayout_proto::stderr_line!(
                             "{}",
                             late_wake_line(
                                 &lane.label,
@@ -377,7 +377,7 @@ impl Lane {
                     let last = lane.blocked_log_ns.load(Ordering::Relaxed);
                     if now.saturating_sub(last) >= 1_000_000_000 {
                         lane.blocked_log_ns.store(now, Ordering::Relaxed);
-                        eprintln!(
+                        noplayout_proto::stderr_line!(
                             "{}",
                             blocked_send_line(&lane.label, plane, snap.k, took, dropped)
                         );
@@ -386,7 +386,7 @@ impl Lane {
                 lane.last_submit_k.store(snap.k, Ordering::Relaxed);
                 lane.submitted.fetch_add(1, Ordering::Relaxed);
                 if let Err(e) = r {
-                    eprintln!("noplayout-output: {} sink: {e}", lane.label);
+                    noplayout_proto::stderr_line!("noplayout-output: {} sink: {e}", lane.label);
                 }
             }
             sink.finish()
