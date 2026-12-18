@@ -54,13 +54,11 @@ fn t2_real_output_pongs_with_blocked_stderr() {
     let mut previous = Instant::now();
     let (result_tx, result_rx) = mpsc::channel();
     let send = std::thread::spawn(move || {
-        // Match the engine heartbeat's timer driver. std::thread::sleep is timer-
-        // coalesced on background macOS runners and can itself exceed 200 ms,
-        // independently of a healthy output's measured Pong round trip.
-        let timer = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
+        // This is the fake engine, not the product timing path. Both std sleep and
+        // Tokio waits were coalesced to >200 ms on macOS CI despite <6 ms send and
+        // Pong phases. Keep this bounded (3 s) driver awake so its injected cadence
+        // does not masquerade as an output logging stall. The sink still blocks
+        // 600 ms; all 1400 messages, the Pong wait and 200 ms interval bar remain.
         let mut seq = 0;
         let mut max_flood = Duration::ZERO;
         let mut max_pong = Duration::ZERO;
@@ -94,9 +92,9 @@ fn t2_real_output_pongs_with_blocked_stderr() {
                 let _ = result_tx.send(Ok((seq, max_gap, max_flood, max_pong)));
                 return;
             }
-            timer.block_on(async {
-                tokio::time::sleep(Duration::from_millis(100).saturating_sub(tick.elapsed())).await;
-            });
+            while tick.elapsed() < Duration::from_millis(100) {
+                std::hint::spin_loop();
+            }
         }
     });
     // Also bounds a synchronous control loop stuck before it reaches the Ping.
