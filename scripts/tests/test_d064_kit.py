@@ -1105,11 +1105,12 @@ class PfIntegrationTests(unittest.TestCase):
         self.assertFalse(kit.copy_checks(pin, [dict(pin, state="fetching")])["noFetch"])
 
 
-def make_pf_tools(directory):
+def make_pf_tools(directory, enable_token=True):
     """Unprivileged fake executables; used by process tests and kit rehearsals.
 
     Only the private state file contains documentation addresses. The call log
-    never stores rule stdin, tokens, local paths, or addresses.
+    never stores rule stdin, tokens, local paths, or addresses. enable_token=False
+    models output drift: -E takes a reference but prints no Token line.
     """
     directory.mkdir(parents=True, exist_ok=True)
     sudo = directory / "sudo"
@@ -1146,7 +1147,7 @@ elif a == ["-ss"]:
 elif a == ["-E"]:
     token = str(12345 + len(s["tokens"]))
     s["tokens"].append(token)
-    text = "pf enabled\\nToken : " + token + "\\n"
+    text = "pf enabled\\nToken : " + token + "\\n" if ENABLE_TOKEN else "pf enabled\\n"
 elif a[:1] == ["-X"]:
     if a[1] in s["tokens"]:
         s["tokens"].remove(a[1])
@@ -1177,7 +1178,7 @@ elif "-k" not in a:
 path.write_text(json.dumps(s))
 sys.stdout.write(text)
 sys.exit(rc)
-''')
+'''.replace("ENABLE_TOKEN", repr(bool(enable_token))))
     sudo.chmod(0o700)
     fake.chmod(0o700)
     return directory
@@ -1274,6 +1275,42 @@ class PfProcessTests(unittest.TestCase):
                         self.assertEqual(state["before"], before)
                     finally:
                         block.cleanup()
+
+    def test_enable_without_token_flushes_and_prints_a_complete_fix_line(self):
+        import json
+        import tempfile
+        for before in ("Disabled", "Enabled"):
+            with self.subTest(before=before), tempfile.TemporaryDirectory() as temp:
+                tools = make_pf_tools(Path(temp) / "tools", enable_token=False)
+                (tools / "state.json").write_text(json.dumps({"before": before, "rule": "", "table": [], "tokens": [], "packets": 0}))
+                result, measured, emit = {}, {}, Mock()
+                block = kit.PfBlock("notoken", result, measured, dry_run=True, tools=tools, watchdog_seconds=2, emit=emit)
+                try:
+                    block.authorize()
+                    with self.assertRaisesRegex(kit.Failure, "switched on but its release reference couldn't be read"):
+                        block.load(PfTests.addresses)
+                finally:
+                    block.cleanup()
+                self.assertIs(result["pfBlock"]["enableReferenceUnknown"], True)
+                self.assertFalse(result["pfBlock"]["tokenObtained"])
+                self.assertIs(measured["pfCleanup"], False)
+                state = json.loads((tools / "state.json").read_text())
+                self.assertEqual(state["rule"], "")
+                self.assertEqual(state["table"], [])
+                lines = [c.args[0] for c in emit.call_args_list if "FIREWALL CLEANUP FAILED" in c.args[0]]
+                self.assertEqual(len(lines), 1)
+                self.assertNotIn("\n", lines[0])
+                self.assertIn("sudo /sbin/pfctl -a com.apple/noplayout.d064 -F all", lines[0])
+                self.assertIn("sudo /sbin/pfctl -s info", lines[0])
+                if before == "Disabled":
+                    self.assertIn("sudo /sbin/pfctl -d", lines[0])
+                else:
+                    self.assertNotIn("pfctl -d", lines[0])
+                self.assertEqual(kit.scanner.findings(lines[0].encode(), []), [])
+                calls = (tools / "calls.log").read_text()
+                self.assertIn("startup-transaction", calls)
+                self.assertIn("-F all", calls)
+                self.assertFalse(any("-d" in line.split()[1:] for line in calls.splitlines()), "the kit must never run pfctl -d")
 
     def test_sigkill_sweep_restores_both_prior_states_at_every_boundary(self):
         import json

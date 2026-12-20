@@ -679,7 +679,9 @@ for line in $enabled; do
     fi
 done
 IFS=$old_ifs
-[ "$enable_rc" -eq 0 ] && [ -n "$token" ] || exit 72
+[ "$enable_rc" -eq 0 ] || exit 72
+# Enabled, but the release reference is unknown: the EXIT trap still flushes.
+[ -n "$token" ] || exit 74
 ( trap '' HUP INT TERM PIPE; /bin/sleep %d; cleanup ) </dev/null >/dev/null 2>&1 &
 [ "$!" -gt 0 ] || exit 73
 trap - EXIT
@@ -697,6 +699,9 @@ wait "$worker"
                 env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
         except (OSError, subprocess.TimeoutExpired):
             raise Failure("Couldn't finish firewall startup; its independent undo owns any started block") from None
+        if child.returncode == 74:
+            self.record["enableReferenceUnknown"] = True
+            raise Failure("The firewall was switched on but its release reference couldn't be read; setup failure, not a product failure")
         if child.returncode:
             raise Failure("Couldn't finish firewall startup; its startup rollback was requested")
         match = re.findall(r"^Token\s*:\s*([0-9]+)\s*$", child.stdout, re.M)
@@ -795,9 +800,7 @@ wait "$worker"
                 self.record["unloadedAtUtcMs"] = int(time.time() * 1000)
                 self.measured["pfCleanup"] = bool(ok)
                 if not ok:
-                    fix = ('sudo /sbin/pfctl -X ' + self.token if self.token else
-                           'sudo /sbin/pfctl -a ' + PF_ANCHOR + ' -F all')
-                    self.emit("FIREWALL CLEANUP FAILED. Keep this Terminal open. Run: " + fix)
+                    self.emit("FIREWALL CLEANUP FAILED. Keep this Terminal open. Run: " + self.fix_line())
             else:
                 self.measured["pfCleanup"] = True
             self.done.set()
@@ -805,6 +808,19 @@ wait "$worker"
                 self.keepalive.join(timeout=10)
             self.closed = True
             atexit.unregister(self.cleanup)
+
+    def fix_line(self):
+        if self.token:
+            return 'sudo /sbin/pfctl -X ' + self.token
+        # Without a token -F all may not be the whole fix. The kit never runs -d;
+        # only a person who saw the prior state decides on it.
+        fix = 'sudo /sbin/pfctl -a ' + PF_ANCHOR + ' -F all'
+        before, after = self.record["statusBefore"], self.record.get("statusAfter")
+        if self.record.get("enableReferenceUnknown") or after != before:
+            fix += ', then check sudo /sbin/pfctl -s info'
+            if before == "Disabled" and after == "Enabled":
+                fix += '. The firewall was off before this run: sudo /sbin/pfctl -d puts it back the way it was'
+        return fix
 
 
 @contextlib.contextmanager
