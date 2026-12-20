@@ -1184,12 +1184,56 @@ sys.exit(rc)
     return directory
 
 
+def _tools_running(tools):
+    """True while any process for this fake tool directory is alive: the startup
+    shell and its worker or watchdog (their script names the fake pfctl), or a
+    fake sudo/pfctl. Linux reads /proc; macOS asks ps."""
+    import subprocess
+    needle = str(Path(tools).resolve()).encode()
+    proc = Path("/proc")
+    if (proc / "self").is_dir():
+        for entry in proc.iterdir():
+            try:
+                if entry.name.isdigit() and needle in (entry / "cmdline").read_bytes():
+                    return True
+            except OSError:
+                pass
+        return False
+    return needle in subprocess.run(["ps", "axww", "-o", "args="], capture_output=True, check=True).stdout
+
+
+def _pf_settled(tools, tokens=None):
+    """Nothing for this fake tool directory can still change pf state and, when
+    tokens is given, the anchor is empty with exactly those references left."""
+    import json
+    if tokens is not None:
+        try:
+            state = json.loads((tools / "state.json").read_text())
+        except (OSError, ValueError):  # a fake pfctl may be mid-write
+            return False
+        if state["rule"] or state["table"] or state["tokens"] != list(tokens):
+            return False
+    return not _tools_running(tools)
+
+
+def _poll_until(predicate, bound=7.0, since=None):
+    """Poll every 50 ms until predicate() holds or bound seconds have passed since
+    since (CLOCK_MONOTONIC, default now); return the elapsed seconds either way.
+    Callers then make their usual assertions."""
+    import time
+    def now():
+        return time.clock_gettime(time.CLOCK_MONOTONIC)
+    since = now() if since is None else since
+    while not predicate() and now() - since < bound:
+        time.sleep(.05)
+    return now() - since
+
+
 class PfProcessTests(unittest.TestCase):
     def test_system_shell_delivers_exact_rules_stdin_before_arming_undo(self):
         import hashlib
         import json
         import tempfile
-        import time
         # Use the real /bin/sh transaction (macOS sh or Linux dash), never sudo/pf.
         # Receipt fields prove payload delivery, not merely a successful startup rc.
         for before in ("Disabled", "Enabled"):
@@ -1224,7 +1268,8 @@ class PfProcessTests(unittest.TestCase):
                     state["tokens"].append("98765")
                     state_path.write_text(json.dumps(state))
                     block.cleanup()
-                    time.sleep(2.5)
+                    elapsed = _poll_until(lambda: _pf_settled(tools, ["98765"]))
+                    print("Immediate undo: prior=%s settledSeconds=%.3f" % (before, elapsed), flush=True)
                     state = json.loads(state_path.read_text())
                     self.assertEqual(state["rule"], "")
                     self.assertEqual(state["table"], [])
@@ -1237,7 +1282,7 @@ class PfProcessTests(unittest.TestCase):
                 finally:
                     block.cleanup()
                     # Also drain a started timer if any assertion above failed.
-                    time.sleep(2.2)
+                    _poll_until(lambda: _pf_settled(tools))
 
     def test_startup_exit_trap_and_caller_timeout_leave_no_rules_or_reference(self):
         import json
@@ -1267,7 +1312,8 @@ class PfProcessTests(unittest.TestCase):
                         block.authorize()
                         with self.assertRaises(kit.Failure):
                             block.load(PfTests.addresses)
-                        time.sleep(3)
+                        elapsed = _poll_until(lambda: _pf_settled(tools, []))
+                        print("Startup abort: prior=%s fault=%s settledSeconds=%.3f" % (before, fault, elapsed), flush=True)
                         state = json.loads((tools / "state.json").read_text())
                         self.assertEqual(state["rule"], "")
                         self.assertEqual(state["table"], [])
@@ -1373,9 +1419,9 @@ class PfProcessTests(unittest.TestCase):
                         self.assertEqual(child.returncode, -9, err.decode())
                         self.assertTrue((tools / "killed").exists(), "kill boundary not reached")
                         killed = float((tools / "killed").read_text())
-                        # Observe through the entire shortened watchdog window, not
-                        # just an initially empty state before a late orphan loads.
-                        time.sleep(3)
+                        # Observe until no process for these tools is left, not just
+                        # an initially empty state before a late orphan loads.
+                        _poll_until(lambda: _pf_settled(tools, []), since=killed)
                         state = json.loads((tools / "state.json").read_text())
                         self.assertEqual(state["rule"], "", "stranded logo block")
                         self.assertEqual(state["table"], [])
@@ -1435,7 +1481,9 @@ class PfProcessTests(unittest.TestCase):
                         os.kill(child.pid, getattr(signal, mode))
                     child.communicate(timeout=10)
                     if mode in ("SIGKILL", "new-label", "other-reference"):
-                        time.sleep(2.5)
+                        expected = None if mode == "new-label" else ["98765"] if mode == "other-reference" else []
+                        elapsed = _poll_until(lambda: _pf_settled(tools, expected))
+                        print("Exit path: mode=%s settledSeconds=%.3f" % (mode, elapsed), flush=True)
                     state = json.loads((tools / "state.json").read_text())
                     calls = (tools / "calls.log").read_text()
                     if mode == "new-label":
@@ -1454,7 +1502,7 @@ class PfProcessTests(unittest.TestCase):
                         child.kill()
                         child.wait()
                     # Let every fake watchdog finish before its temp dir disappears.
-                    time.sleep(2.2)
+                    _poll_until(lambda: _pf_settled(tools))
 
 
 if __name__ == "__main__":
