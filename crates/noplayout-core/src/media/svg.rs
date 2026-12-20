@@ -275,7 +275,10 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
 }
 
 /// A reject check, not a CSS sanitizer. Check both comment-deleted and comment-as-space
-/// forms so comments cannot hide a reference by joining or splitting function tokens.
+/// forms so comments cannot hide a reference by joining or splitting function tokens, and
+/// the raw form too: CSS opens a comment only outside strings and url tokens, so a `/*`
+/// inside `"…"` or `url(…)` must not delete a live declaration. Over-refusing a genuine
+/// comment that mentions `url(http…)` is acceptable for logos.
 fn check_css(input: &str) -> Result<(), SvgReject> {
     let mut deleted = String::new();
     let mut spaced = String::new();
@@ -291,7 +294,8 @@ fn check_css(input: &str) -> Result<(), SvgReject> {
     deleted.push_str(rest);
     spaced.push_str(rest);
     check_css_form(deleted)?;
-    check_css_form(spaced)
+    check_css_form(spaced)?;
+    check_css_form(input.to_owned())
 }
 
 /// Apply every rule to one comment-normalised form. Refuse escapes rather than
@@ -414,6 +418,38 @@ mod tests {
         let svg = r##"<svg><style>.my-image{fill:url(#frag);/**/stroke:red}</style><rect fill="url(#frag)" style="--brand-image:1;/**/fill:url('#frag')"/></svg>"##;
         assert_eq!(check(svg.as_bytes()), Ok((0, 0)));
         assert!(check_css("fill:red;/* unterminated").is_err());
+    }
+
+    fn wrap(body: &str) -> String {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">{body}</svg>"#
+        )
+    }
+
+    #[test]
+    fn comment_start_inside_css_string_or_url_does_not_hide_references() {
+        let vectors = [
+            wrap(
+                r#"<rect width="10" height="10" style="fill:'/*';mask:url(https://example.invalid/x.svg#m);x:'*/'"/>"#,
+            ),
+            wrap(
+                r#"<style>rect{fill:"/*";mask:url(https://example.invalid/x.svg#m);x:"*/"}</style><rect width="10" height="10"/>"#,
+            ),
+            wrap(
+                r#"<style>rect{content:"/*";mask:image-set("https://example.invalid/x.png" 1x);x:"*/"}</style><rect width="10" height="10"/>"#,
+            ),
+            wrap(
+                r#"<style>x{a:"/*"}@import url(https://example.invalid/x.css);y{b:"*/"}</style><rect width="10" height="10"/>"#,
+            ),
+            wrap(
+                r#"<style>rect{mask:url(#a/*);fill:url(https://example.invalid/x.svg#p);stroke:url(#b*/)}</style><rect width="10" height="10"/>"#,
+            ),
+            wrap(
+                r#"<rect><set attributeName="style" to="fill:'/*';mask:url(https://example.invalid/x.svg#m);x:'*/'"/></rect>"#,
+            ),
+        ];
+        let accepted: Vec<&String> = vectors.iter().filter(|svg| !refused(svg)).collect();
+        assert!(accepted.is_empty(), "accepted: {accepted:#?}");
     }
 
     #[test]
