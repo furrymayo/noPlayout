@@ -298,6 +298,16 @@ fn check_attribute(
         {
             return Err(SvgReject::Unsafe("animated href"));
         }
+        if local == "attributename"
+            && value.rsplit(':').next().is_some_and(|local| {
+                local
+                    .trim()
+                    .get(..2)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("on"))
+            })
+        {
+            return Err(SvgReject::Unsafe("animated on* handler"));
+        }
         if matches!(local.as_str(), "to" | "from" | "by" | "values") {
             check_css(&value)?;
         }
@@ -417,7 +427,14 @@ fn check_css_form(mut css: String) -> Result<(), SvgReject> {
     // Preserve whitespace until function-token boundaries have been checked: removing it
     // could join a preceding identifier to a forbidden function and hide the reference.
     css.make_ascii_lowercase();
-    for function in ["image-set(", "-webkit-image-set(", "image(", "cross-fade("] {
+    for function in [
+        "image-set(",
+        "-webkit-image-set(",
+        "image(",
+        "cross-fade(",
+        "-webkit-cross-fade(",
+        "src(",
+    ] {
         if css.match_indices(function).any(|(start, _)| {
             css[..start].chars().next_back().is_none_or(|c| {
                 !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || !c.is_ascii())
@@ -729,6 +746,46 @@ mod tests {
             assert!(check_css(&format!("é{name}(value)")).is_ok());
         }
         assert!(check_css("mask-image:im/**/age-set('remote.png' 1x)").is_err());
+    }
+
+    #[test]
+    fn src_and_webkit_cross_fade_functions_are_refused_as_tokens() {
+        assert!(refused(&wrap(
+            r#"<rect width="10" height="10" style="mask:src('https://example.invalid/x.png')"/>"#
+        )));
+        assert!(refused(&wrap(
+            r#"<rect width="10" height="10" style="mask:-webkit-cross-fade('a.png', 'b.png', 50%)"/>"#
+        )));
+        for name in ["src", "-webkit-cross-fade"] {
+            for prefix in ["", " ", ",", ":", "(", ";", "!"] {
+                let css = format!("{prefix}{}('remote.png')", name.to_ascii_uppercase());
+                assert!(check_css(&css).is_err(), "{css}");
+            }
+            assert!(check_css(&format!("custom-{name}(value)")).is_ok());
+            assert!(check_css(&format!("my_{name}(value)")).is_ok());
+            assert!(check_css(&format!("é{name}(value)")).is_ok());
+        }
+        assert!(check_css("mysrc(value)").is_ok());
+    }
+
+    #[test]
+    fn animated_on_handler_targets_are_refused() {
+        for element in ["set", "animate", "animateTransform", "animateMotion"] {
+            for target in ["onload", "x:onclick", " ONCLICK ", "a: OnMouseOver"] {
+                assert_eq!(
+                    check(
+                        format!("<svg><{element} attributeName='{target}' to='alert(1)'/></svg>")
+                            .as_bytes()
+                    ),
+                    Err(SvgReject::Unsafe("animated on* handler")),
+                    "{element}: {target}"
+                );
+            }
+            assert_eq!(
+                check(format!("<svg><{element} attributeName='opacity' to='1'/></svg>").as_bytes()),
+                Ok((0, 0))
+            );
+        }
     }
 
     #[test]
