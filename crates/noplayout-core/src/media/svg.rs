@@ -1,6 +1,7 @@
 //! SVG is rejected, not sanitised (ADR 0177 §4.5): parse with `quick-xml` and refuse on any
-//! DOCTYPE or ENTITY declaration, a `script` or `foreignObject` element, any attribute whose
-//! name starts with `on`, an external href or CSS reference, an unchecked nested raster,
+//! DOCTYPE or ENTITY declaration, a `script` or `foreignObject` element, an HTML element that
+//! would break out of inlined SVG, any attribute whose name starts with `on`, an external
+//! href, HTML URL attribute or CSS reference, an unchecked nested raster,
 //! any `javascript:` value, non-UTF-8 input, unclosed elements, or any parse error. Logos do
 //! not need script; one rule we can test beats a sanitiser we cannot.
 
@@ -75,6 +76,12 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                     }
                     root = Some((0, 0));
                 }
+                if HTML_ELEMENTS
+                    .iter()
+                    .any(|name| local.eq_ignore_ascii_case(name))
+                {
+                    return Err(SvgReject::Unsafe("HTML element"));
+                }
                 let mut width = None;
                 let mut height = None;
                 let mut view_box = None;
@@ -147,6 +154,92 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
     }
 }
 
+/// If the SVG text is ever parsed as HTML (inlined), these start tags end foreign content
+/// and the rest parses as HTML: the HTML parsing spec's breakout list ("in foreign content",
+/// plus `font` with `color`, `face` or `size`), then other HTML elements that fetch, frame or
+/// run content. Matched by local name, so a prefix cannot hide one.
+const HTML_ELEMENTS: &[&str] = &[
+    "b",
+    "big",
+    "blockquote",
+    "body",
+    "br",
+    "center",
+    "code",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "embed",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "hr",
+    "i",
+    "img",
+    "li",
+    "listing",
+    "menu",
+    "meta",
+    "nobr",
+    "ol",
+    "p",
+    "pre",
+    "ruby",
+    "s",
+    "small",
+    "span",
+    "strong",
+    "strike",
+    "sub",
+    "sup",
+    "table",
+    "tt",
+    "u",
+    "ul",
+    "var",
+    "iframe",
+    "object",
+    "link",
+    "base",
+    "form",
+    "input",
+    "video",
+    "audio",
+    "source",
+    "html",
+    "frame",
+    "frameset",
+    "noscript",
+    "template",
+    "textarea",
+    "select",
+    "button",
+    "applet",
+    "param",
+    "picture",
+    "track",
+    "math",
+];
+
+/// HTML attributes that load a URL and have no SVG meaning; a fragment is harmless.
+const URL_ATTRIBUTES: &[&str] = &[
+    "src",
+    "data",
+    "poster",
+    "action",
+    "formaction",
+    "background",
+    "codebase",
+    "archive",
+    "ping",
+];
+
 fn check_attribute(
     attribute: &Attribute<'_>,
     nested_pixels: &mut u64,
@@ -158,9 +251,26 @@ fn check_attribute(
     if local.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("on")) {
         return Err(SvgReject::Unsafe("on* handler"));
     }
+    if element.eq_ignore_ascii_case("font")
+        && ["color", "face", "size"]
+            .iter()
+            .any(|name| local.eq_ignore_ascii_case(name))
+    {
+        return Err(SvgReject::Unsafe("HTML element"));
+    }
+    if local.eq_ignore_ascii_case("srcdoc") {
+        return Err(SvgReject::Unsafe("non-SVG URL attribute"));
+    }
     let value = attribute
         .normalized_value(quick_xml::XmlVersion::default())
         .map_err(|_| SvgReject::Unsafe("attribute escape"))?;
+    if URL_ATTRIBUTES
+        .iter()
+        .any(|name| local.eq_ignore_ascii_case(name))
+        && !value.trim().starts_with('#')
+    {
+        return Err(SvgReject::Unsafe("non-SVG URL attribute"));
+    }
     let compact: String = value
         .chars()
         .filter(|c| !c.is_control() && !c.is_whitespace())
@@ -450,6 +560,96 @@ mod tests {
         ];
         let accepted: Vec<&String> = vectors.iter().filter(|svg| !refused(svg)).collect();
         assert!(accepted.is_empty(), "accepted: {accepted:#?}");
+    }
+
+    #[test]
+    fn html_breakout_vectors_are_refused() {
+        for body in [
+            r#"<img src="https://example.invalid/x.png"/>"#,
+            r#"<embed src="https://example.invalid/x.swf"/>"#,
+            r#"<div><iframe srcdoc="&lt;script&gt;top.alert(1)&lt;/script&gt;"/></div>"#,
+        ] {
+            assert!(refused(&wrap(body)), "{body}");
+        }
+    }
+
+    #[test]
+    fn html_breakout_elements_are_refused_by_local_name() {
+        for body in [
+            "<img/>",
+            "<IMG/>",
+            "<embed/>",
+            "<div/>",
+            "<p>text</p>",
+            "<table/>",
+            "<meta/>",
+            "<body/>",
+            "<iframe/>",
+            "<object/>",
+            "<math/>",
+            r#"<x:img xmlns:x="http://www.w3.org/1999/xhtml"/>"#,
+            r#"<x:Div xmlns:x="http://www.w3.org/1999/xhtml"><rect/></x:Div>"#,
+            r#"<font face="Arial"/>"#,
+            r#"<font COLOR="red"/>"#,
+            r#"<font x:size="3" xmlns:x="urn:x"/>"#,
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe("HTML element")),
+                "{body}"
+            );
+        }
+        for body in [
+            "<font/>",
+            r#"<font horiz-adv-x="500"><font-face font-family="Brand"/><glyph unicode="a"/></font>"#,
+            r#"<font-face font-family="Brand" font-size="12"/>"#,
+            "<title>Team</title><desc>Logo</desc><metadata/><image/><text>Team</text>",
+        ] {
+            assert_eq!(check(wrap(body).as_bytes()), Ok((10, 10)), "{body}");
+        }
+    }
+
+    #[test]
+    fn non_svg_url_attributes_are_refused_unless_fragments() {
+        for attribute in [
+            "src",
+            "data",
+            "poster",
+            "action",
+            "formaction",
+            "background",
+            "codebase",
+            "archive",
+            "ping",
+            "SRC",
+            "x:src",
+        ] {
+            assert_eq!(
+                check(
+                    wrap(&format!(
+                        r#"<rect xmlns:x="urn:x" {attribute}="https://example.invalid/x"/>"#
+                    ))
+                    .as_bytes()
+                ),
+                Err(SvgReject::Unsafe("non-SVG URL attribute")),
+                "{attribute}"
+            );
+            assert_eq!(
+                check(wrap(&format!(r#"<rect xmlns:x="urn:x" {attribute}=" #a"/>"#)).as_bytes()),
+                Ok((10, 10)),
+                "{attribute}"
+            );
+        }
+        assert_eq!(
+            check(wrap(r##"<rect srcdoc="#a"/>"##).as_bytes()),
+            Err(SvgReject::Unsafe("non-SVG URL attribute"))
+        );
+        assert_eq!(
+            check(
+                wrap(r#"<rect data-foo="https://example.invalid/x" data-src="x.png"/>"#).as_bytes()
+            ),
+            Ok((10, 10))
+        );
     }
 
     #[test]
