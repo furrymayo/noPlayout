@@ -2,8 +2,9 @@
 //! DOCTYPE or ENTITY declaration, a `script` or `foreignObject` element, an HTML element that
 //! would break out of inlined SVG, any attribute whose name starts with `on`, an external
 //! href, HTML URL attribute or CSS reference, an unchecked nested raster,
-//! any `javascript:` value, non-UTF-8 input, unclosed elements, or any parse error. Logos do
-//! not need script; one rule we can test beats a sanitiser we cannot.
+//! any `javascript:` value, a name, comment, CDATA section or processing instruction that an
+//! HTML parser would split differently, non-UTF-8 input, unclosed elements, or any parse
+//! error. Logos do not need script; one rule we can test beats a sanitiser we cannot.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -66,6 +67,13 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                 // complete comments; XML ends one only at `-->` and forbids `--` inside.
                 if comment.contains("--") || comment.starts_with('>') || comment.starts_with("->") {
                     return Err(SvgReject::Unsafe("comment shape"));
+                }
+                // Inlined as HTML, a comment or CDATA section inside an HTML element (any
+                // child of `desc` or `title`) can end early: CDATA becomes a bogus comment
+                // ending at the first `>`, and `style`/`title` text ends at `</style>` or
+                // `</title>`. Without `<` inside, no tag can follow that early end.
+                if comment.contains('<') {
+                    return Err(SvgReject::Unsafe("markup in comment or CDATA"));
                 }
             }
             Event::Start(start) | Event::Empty(start) => {
@@ -159,6 +167,9 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                 }
             }
             Event::CData(text) => {
+                if text.contains('<') {
+                    return Err(SvgReject::Unsafe("markup in comment or CDATA"));
+                }
                 if style_depth.is_some() {
                     css.push_str(&text.xml_content(quick_xml::XmlVersion::default()));
                 }
@@ -841,6 +852,37 @@ mod tests {
                 "{body}"
             );
         }
+    }
+
+    /// R7-F1 (builder-found, same class as R7-N1): any child of `desc` or `title` becomes an
+    /// HTML element when inlined, and inside it CDATA is a bogus comment ending at the first
+    /// `>`, while HTML `style`/`title` text runs to the first `</style>` or `</title>`. Each
+    /// vector gives a live `img src` in Chrome 156; quick-xml sees only text or a comment.
+    #[test]
+    fn markup_inside_comments_and_cdata_is_refused() {
+        for body in [
+            r#"<desc><g><![CDATA[><img src="https://example.invalid/x.png"/>]]></g></desc>"#,
+            r#"<desc><style><![CDATA[</style><img src="https://example.invalid/x.png"/>]]></style></desc>"#,
+            r#"<desc><title><![CDATA[</title><img src="https://example.invalid/x.png"/>]]></title></desc>"#,
+            r#"<desc><style><!-- </style><img src="https://example.invalid/x.png"/> --></style></desc>"#,
+            // Inert in HTML today (the current node is the SVG `desc`), refused anyway: the
+            // rule does not track HTML's insertion context.
+            r#"<desc><![CDATA[<img src="https://example.invalid/x.png">]]></desc>"#,
+            "<!-- <b> -->",
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe("markup in comment or CDATA")),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            check(
+                wrap("<style><![CDATA[g > rect{fill:red}]]></style><desc><![CDATA[a > b & c]]></desc><!-- a > b -->")
+                    .as_bytes()
+            ),
+            Ok((10, 10))
+        );
     }
 
     #[test]
