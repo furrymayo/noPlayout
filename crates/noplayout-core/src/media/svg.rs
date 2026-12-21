@@ -77,6 +77,9 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                 }
                 let local = start.local_name();
                 let local: &str = local.as_ref();
+                if !is_xml_name(start.name().as_ref()) {
+                    return Err(SvgReject::Unsafe("element name"));
+                }
                 if local.eq_ignore_ascii_case("style") && opening && style_depth.is_none() {
                     // Keep collecting through nested elements until the outer style ends.
                     style_depth = Some(depth);
@@ -261,6 +264,9 @@ fn check_attribute(
     element: &str,
 ) -> Result<(), SvgReject> {
     let key: &str = attribute.key.as_ref();
+    if !is_xml_name(key) {
+        return Err(SvgReject::Unsafe("attribute name"));
+    }
     let local = attribute.key.local_name();
     let local: &str = local.as_ref();
     if local.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("on")) {
@@ -486,6 +492,27 @@ fn check_css_form(mut css: String) -> Result<(), SvgReject> {
 
 fn predefined_entity(name: &str) -> bool {
     matches!(name, "amp" | "lt" | "gt" | "quot" | "apos") || name.starts_with('#')
+}
+
+/// An XML 1.0 `Name` (`NameStartChar (NameChar)*`, colons allowed). quick-xml splits a tag
+/// only at whitespace, so `img/src="…"` would otherwise be one element name, while HTML
+/// reads `img` with a `src` attribute; a `Name` has no `/`, `=`, quote, `<`, `>` or space.
+fn is_xml_name(name: &str) -> bool {
+    fn start(c: char) -> bool {
+        matches!(c,
+            ':' | 'A'..='Z' | '_' | 'a'..='z'
+            | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{2FF}'
+            | '\u{370}'..='\u{37D}' | '\u{37F}'..='\u{1FFF}' | '\u{200C}'..='\u{200D}'
+            | '\u{2070}'..='\u{218F}' | '\u{2C00}'..='\u{2FEF}' | '\u{3001}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FDCF}' | '\u{FDF0}'..='\u{FFFD}' | '\u{10000}'..='\u{EFFFF}')
+    }
+    let mut chars = name.chars();
+    chars.next().is_some_and(start)
+        && chars.all(|c| {
+            start(c)
+                || matches!(c,
+                    '-' | '.' | '0'..='9' | '\u{B7}' | '\u{300}'..='\u{36F}' | '\u{203F}'..='\u{2040}')
+        })
 }
 
 /// The whole pixels of a CSS length in `px` or unitless; other units and percentages are
@@ -737,6 +764,61 @@ mod tests {
         assert_eq!(check(illustrator.as_bytes()), Ok((200, 220)));
         let inkscape = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with Inkscape (http://www.inkscape.org/) -->\n<svg width=\"200\" height=\"220\" viewBox=\"0 0 200 220\" version=\"1.1\" id=\"svg1\" inkscape:version=\"1.3 (0e150ed6c4, 2023-07-21)\" sodipodi:docname=\"logo.svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:svg=\"http://www.w3.org/2000/svg\">\n<sodipodi:namedview id=\"namedview1\" pagecolor=\"#ffffff\" inkscape:zoom=\"1\"/>\n<defs id=\"defs1\"/>\n<g inkscape:label=\"Layer 1\" inkscape:groupmode=\"layer\" id=\"layer1\"><svg:rect width=\"10\" height=\"10\" style=\"fill:#1d428a\"/></g>\n</svg>\n";
         assert_eq!(check(inkscape.as_bytes()), Ok((200, 220)));
+    }
+
+    /// R7-N2: HTML ends a tag name at `/` and reads what follows as an attribute, so
+    /// `<img/src="…"/>` is an `img` with `src`; quick-xml makes the whole run one element
+    /// name with no attributes, which hid both from the element and attribute rules.
+    #[test]
+    fn names_that_are_not_xml_names_are_refused() {
+        for body in [
+            r#"<img/src="https://example.invalid/x.png"/>"#,
+            r#"<embed/src="https://example.invalid/x.swf"/>"#,
+            r#"<div/x="1"/><iframe/srcdoc="&lt;script&gt;top.alert(1)&lt;/script&gt;"/>"#,
+            r#"<rect/src="https://example.invalid/x.png"/>"#,
+            "<g/><rect/x/>",
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe("element name")),
+                "{body}"
+            );
+        }
+        for body in [
+            r#"<rect x/src="https://example.invalid/x.png"/>"#,
+            r#"<rect x="1" y/src="https://example.invalid/x.png"/>"#,
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe("attribute name")),
+                "{body}"
+            );
+        }
+        // An attribute glued to the previous value, or a lone `/` between attributes: HTML
+        // reads `src` after the `/` either way. Refused whichever rule quick-xml leaves us.
+        for body in [
+            r#"<rect x="1"/src="https://example.invalid/x.png"/>"#,
+            r#"<rect x="1" / src="https://example.invalid/x.png"/>"#,
+        ] {
+            assert!(refused(&wrap(body)), "{body}");
+        }
+        for name in [
+            "img/src", "", "1a", "-a", ".a", "a b", "a=b", "a\"b", "a'b", "a<b", "a>b",
+        ] {
+            assert!(!is_xml_name(name), "{name:?}");
+        }
+        for name in [
+            "svg:rect", "a:b:img", "_x", ":x", "x-1.2", "é", "x\u{B7}", "data-src",
+        ] {
+            assert!(is_xml_name(name), "{name:?}");
+        }
+        assert_eq!(
+            check(
+                wrap(r#"<svg:rect xmlns:svg="http://www.w3.org/2000/svg"/><sodipodi:namedview xmlns:sodipodi="urn:s"/><a:b:img xmlns:a="urn:a"/><é xml:lang="fr" data-x.y_z="1"/>"#)
+                    .as_bytes()
+            ),
+            Ok((10, 10))
+        );
     }
 
     #[test]
