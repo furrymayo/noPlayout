@@ -51,6 +51,22 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                 if pi.target().eq_ignore_ascii_case("xml-stylesheet") {
                     return Err(SvgReject::Unsafe("stylesheet instruction"));
                 }
+                // HTML reads `<?…` as a bogus comment that ends at the first `>`.
+                if pi.contains('>') {
+                    return Err(SvgReject::Unsafe("processing instruction shape"));
+                }
+            }
+            Event::Decl(decl) => {
+                if decl.contains('>') {
+                    return Err(SvgReject::Unsafe("processing instruction shape"));
+                }
+            }
+            Event::Comment(comment) => {
+                // HTML also ends a comment at `--!>` and reads `<!-->` and `<!--->` as
+                // complete comments; XML ends one only at `-->` and forbids `--` inside.
+                if comment.contains("--") || comment.starts_with('>') || comment.starts_with("->") {
+                    return Err(SvgReject::Unsafe("comment shape"));
+                }
             }
             Event::Start(start) | Event::Empty(start) => {
                 if depth == 0 && root.is_some() {
@@ -144,7 +160,6 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                     css.push_str(&text.xml_content(quick_xml::XmlVersion::default()));
                 }
             }
-            Event::Comment(_) | Event::Decl(_) => {}
         }
     }
     match root {
@@ -667,6 +682,61 @@ mod tests {
             ),
             Ok((10, 10))
         );
+    }
+
+    /// R7-N1: XML ends a comment only at `-->` and a processing instruction at `?>`; HTML
+    /// also ends a comment at `--!>`, reads `<!-->` and `<!--->` as complete comments, and
+    /// ends `<?…` at the first `>`. Each shape hides a live tag from the XML rules.
+    #[test]
+    fn comment_and_instruction_shapes_that_end_early_in_html_are_refused() {
+        for (body, reason) in [
+            (
+                r#"<!-- x --!><img src="https://example.invalid/x.png"/><!-- -->"#,
+                "comment shape",
+            ),
+            (
+                r#"<!--><img src="https://example.invalid/x.png"/> -->"#,
+                "comment shape",
+            ),
+            (
+                r#"<!---><img src="https://example.invalid/x.png"/> -->"#,
+                "comment shape",
+            ),
+            ("<!-- a -- b -->", "comment shape"),
+            ("<!-->-->", "comment shape"),
+            (
+                r#"<?x > <img src="https://example.invalid/x.png"/> ?>"#,
+                "processing instruction shape",
+            ),
+            ("<?x a>b?>", "processing instruction shape"),
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe(reason)),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            check(
+                br#"<?xml version="1.0" encoding="UTF-8" x="> <img src='https://example.invalid/x.png'/>"?><svg/>"#
+            ),
+            Err(SvgReject::Unsafe("processing instruction shape"))
+        );
+        assert_eq!(
+            check(wrap("<!----><!-- a - b --><!-- - -->").as_bytes()),
+            Ok((10, 10))
+        );
+    }
+
+    /// Headers and metadata the common editors write keep passing: Illustrator's generator
+    /// comment, XMP `<?xpacket?>` instructions and CSS block; Inkscape's comment, `sodipodi`
+    /// and `inkscape` names and a prefixed `svg:` element.
+    #[test]
+    fn editor_exports_remain_accepted() {
+        let illustrator = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- Generator: Adobe Illustrator 27.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->\n<svg version=\"1.1\" id=\"Layer_1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"0px\" y=\"0px\" viewBox=\"0 0 200 220\" style=\"enable-background:new 0 0 200 220;\" xml:space=\"preserve\">\n<style type=\"text/css\">\n\t.st0{fill:#1D428A;}\n</style>\n<metadata><?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Adobe XMP Core 9.0-c000\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"/></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?></metadata>\n<path class=\"st0\" d=\"M0 0h200v220H0z\"/>\n</svg>\n";
+        assert_eq!(check(illustrator.as_bytes()), Ok((200, 220)));
+        let inkscape = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with Inkscape (http://www.inkscape.org/) -->\n<svg width=\"200\" height=\"220\" viewBox=\"0 0 200 220\" version=\"1.1\" id=\"svg1\" inkscape:version=\"1.3 (0e150ed6c4, 2023-07-21)\" sodipodi:docname=\"logo.svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:svg=\"http://www.w3.org/2000/svg\">\n<sodipodi:namedview id=\"namedview1\" pagecolor=\"#ffffff\" inkscape:zoom=\"1\"/>\n<defs id=\"defs1\"/>\n<g inkscape:label=\"Layer 1\" inkscape:groupmode=\"layer\" id=\"layer1\"><svg:rect width=\"10\" height=\"10\" style=\"fill:#1d428a\"/></g>\n</svg>\n";
+        assert_eq!(check(inkscape.as_bytes()), Ok((200, 220)));
     }
 
     #[test]
