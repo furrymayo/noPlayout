@@ -267,8 +267,8 @@ impl Lane {
     }
 
     /// Nothing queued, nothing taken and not yet submitted, and nothing in `submit` (tests pace
-    /// a virtual clock on it): once true, every snapshot offered so far has had its `submit`
-    /// return.
+    /// a virtual clock on it): no queued or taken snapshot is still waiting for its `submit` to
+    /// return (a snapshot displaced from the queue is never submitted).
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         let q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
@@ -673,7 +673,7 @@ fn writer_stall(dir: &Path) {
         if filled {
             "queue full, a submit is blocked"
         } else {
-            "queue not full after the fill wait"
+            "fill wait expired before a blocked submit was seen"
         }
     );
     std::thread::sleep(s.stall);
