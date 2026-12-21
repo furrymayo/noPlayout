@@ -147,7 +147,8 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                 // Inlined as HTML, a `style` child of `desc` or `title` is raw text: its
                 // comments, instructions, entities and child tags are all CSS there. Check
                 // that raw text as well, for every `style` tag, whatever the context.
-                if opening && start.name().as_ref().eq_ignore_ascii_case("style") {
+                // HTML ignores `/>` on `style`, so a self-closed one opens raw text too.
+                if start.name().as_ref().eq_ignore_ascii_case("style") {
                     let from = usize::try_from(reader.buffer_position())
                         .map_err(|_| SvgReject::Unsafe("parse error"))?;
                     check_css(html_style_text(&text[from..]))?;
@@ -1005,6 +1006,32 @@ mod tests {
             "<desc><style/></desc>",
         ] {
             assert_eq!(check(wrap(body).as_bytes()), Ok((10, 10)), "{body}");
+        }
+    }
+
+    /// HTML ignores `/>` on a `style` start tag: everything after `<style/>` up to the next
+    /// `</style>` (or the end) is CSS. Chrome 156 fetched the first two.
+    #[test]
+    fn self_closed_style_text_is_checked_as_html_css() {
+        for (body, reason) in [
+            (
+                r#"<desc><style/>@import "https://example.invalid/x.css";</desc>"#,
+                "CSS import",
+            ),
+            (
+                "<desc><style/>body{background:url(https://example.invalid/x.png)}</desc>",
+                "external CSS url",
+            ),
+            (
+                "<desc><style/><![CDATA[{} body{background:url(https://example.invalid/x.png)}]]></desc>",
+                "external CSS url",
+            ),
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe(reason)),
+                "{body}"
+            );
         }
     }
 
