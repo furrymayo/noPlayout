@@ -454,6 +454,9 @@ pub fn parse_crop(s: &str) -> Result<[u32; 4], String> {
 pub struct DumpSink {
     tx: Option<std::sync::mpsc::SyncSender<DumpJob>>,
     writer: Option<std::thread::JoinHandle<io::Result<()>>>,
+    /// Tests only: the one-time writer pause, if any ([`DumpSink::create_stalling`]).
+    #[cfg(test)]
+    stall: Option<Arc<WriterStall>>,
 }
 
 /// Slots a dump may run behind its sender before `submit` blocks.
@@ -493,7 +496,55 @@ impl DumpSink {
         Ok(Self {
             tx: Some(tx),
             writer: Some(writer),
+            #[cfg(test)]
+            stall: None,
         })
+    }
+
+    /// Tests only: [`DumpSink::create`] whose writer pauses for `stall` once, before creating
+    /// its `file`-th file (1-based): a file system that pauses mid-run (Windows CI,
+    /// t_1b194f86). The pause starts once the queue behind that file is full and the next
+    /// `submit` is blocking, as it is on Windows CI where the writer trails the pacer, so the
+    /// whole `stall` lands on that `submit` however fast the pacer runs. A harness whose clock
+    /// waits for the writer never fills the queue; the pause then starts after
+    /// [`WRITER_STALL_FILL_WAIT`].
+    #[cfg(test)]
+    pub(crate) fn create_stalling(
+        dir: &Path,
+        plane: Plane,
+        crop: Crop,
+        file: u64,
+        stall: Duration,
+    ) -> io::Result<Self> {
+        let s = Arc::new(WriterStall {
+            file,
+            stall,
+            written: AtomicU64::new(0),
+            submitted: AtomicU64::new(0),
+            fired: std::sync::atomic::AtomicBool::new(false),
+        });
+        let plane_dir = dir.join(plane.label());
+        {
+            let mut v = WRITER_STALLS.lock().unwrap_or_else(|p| p.into_inner());
+            v.retain(|(d, _)| *d != plane_dir);
+            v.push((plane_dir, s.clone()));
+        }
+        let mut sink = Self::create(dir, plane, crop)?;
+        sink.stall = Some(s);
+        Ok(sink)
+    }
+
+    /// Tests only: whether the [`DumpSink::create_stalling`] pause for `plane` under `dir` has
+    /// been taken; forgets it either way.
+    #[cfg(test)]
+    pub(crate) fn take_writer_stall(dir: &Path, plane: Plane) -> bool {
+        let plane_dir = dir.join(plane.label());
+        let mut v = WRITER_STALLS.lock().unwrap_or_else(|p| p.into_inner());
+        let fired = v
+            .iter()
+            .any(|(d, s)| *d == plane_dir && s.fired.load(Ordering::Acquire));
+        v.retain(|(d, _)| *d != plane_dir);
+        fired
     }
 
     /// Stop the writer and return its result (the first write error, if any).
@@ -505,6 +556,55 @@ impl DumpSink {
             Some(Err(_)) => Err(io::Error::other("the dump writer panicked")),
         }
     }
+}
+
+/// Tests only: a one-time pause a dump writer takes before one file create
+/// ([`DumpSink::create_stalling`]), found by the writer through [`WRITER_STALLS`].
+#[cfg(test)]
+struct WriterStall {
+    /// The file (1-based, in submit order) the pause comes before.
+    file: u64,
+    stall: Duration,
+    /// Files this writer has started.
+    written: AtomicU64,
+    /// Jobs this sink's `submit` has queued or is queueing.
+    submitted: AtomicU64,
+    fired: std::sync::atomic::AtomicBool,
+}
+
+/// Tests only: the pending [`WriterStall`]s by plane directory, so parallel tests don't share
+/// one.
+#[cfg(test)]
+static WRITER_STALLS: Mutex<Vec<(std::path::PathBuf, Arc<WriterStall>)>> = Mutex::new(Vec::new());
+
+/// Tests only: how long a stalling writer waits for its queue to fill before it pauses anyway.
+#[cfg(test)]
+pub(crate) const WRITER_STALL_FILL_WAIT: Duration = Duration::from_secs(5);
+
+/// Tests only: take this writer's pause if the file about to be created is the stalled one.
+#[cfg(test)]
+fn writer_stall(dir: &Path) {
+    let Some(s) = WRITER_STALLS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|(d, _)| d == dir)
+        .map(|(_, s)| s.clone())
+    else {
+        return;
+    };
+    if s.written.fetch_add(1, Ordering::AcqRel) + 1 != s.file {
+        return;
+    }
+    // This writer holds job `file`; the queue is full once `DUMP_QUEUE` more are queued, and
+    // the `submit` after those is the one that blocks.
+    let blocking = s.file + DUMP_QUEUE as u64 + 1;
+    let until = std::time::Instant::now() + WRITER_STALL_FILL_WAIT;
+    while s.submitted.load(Ordering::Acquire) < blocking && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(s.stall);
+    s.fired.store(true, Ordering::Release);
 }
 
 fn write_dump(
@@ -520,6 +620,8 @@ fn write_dump(
         if !slow.is_zero() {
             std::thread::sleep(slow);
         }
+        #[cfg(test)]
+        writer_stall(dir);
         let data = plane.bytes(&s.pixels);
         let (w, h) = (s.width as usize, s.height as usize);
         let mut f = BufWriter::new(File::create(dir.join(format!("{:08}.raw", s.k)))?);
@@ -578,6 +680,10 @@ impl FrameSink for DumpSink {
             height: s.height,
             pixels,
         };
+        #[cfg(test)]
+        if let Some(st) = &self.stall {
+            st.submitted.fetch_add(1, Ordering::AcqRel);
+        }
         let sent = self.tx.as_ref().map(|tx| tx.send(job));
         match sent {
             Some(Ok(())) => Ok(()),

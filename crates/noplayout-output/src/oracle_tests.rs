@@ -223,6 +223,21 @@ struct Run {
 }
 
 fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
+    dump_run_with(tag, fault, freeze_at, None)
+}
+
+/// A one-time writer stall on both planes' dump sinks: `(file, stall)` as in
+/// [`DumpSink::create_stalling`].
+type WriterStall = Option<(u64, Duration)>;
+
+/// [`dump_run`] whose dump writers, both planes, stall once (`writer_stall`). Asserts the
+/// stall landed on both before returning.
+fn dump_run_with(
+    tag: &str,
+    fault: Option<Fault>,
+    freeze_at: Option<u64>,
+    writer_stall: WriterStall,
+) -> Run {
     let ring = format!("npt{tag}{:x}", std::process::id());
     let dir = std::env::temp_dir().join(format!("np-oracle-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -232,7 +247,15 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
     let sinks: Vec<(Plane, Box<dyn FrameSink>)> = [Plane::Fill, Plane::Key]
         .into_iter()
         .map(|p| {
-            let s: Box<dyn FrameSink> = Box::new(DumpSink::create(&dir, p, crops.clone()).unwrap());
+            let s: Box<dyn FrameSink> = Box::new(
+                match writer_stall {
+                    None => DumpSink::create(&dir, p, crops.clone()),
+                    Some((file, stall)) => {
+                        DumpSink::create_stalling(&dir, p, crops.clone(), file, stall)
+                    }
+                }
+                .unwrap(),
+            );
             (p, virt.wrap(p, s))
         })
         .collect();
@@ -271,6 +294,16 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
     let stats = p.stats.snapshot(&p.counters);
     events.extend(rx.try_iter());
     let _ = noplayout_frames::shm::unlink(&ring);
+    if writer_stall.is_some() {
+        // First, that the injection landed: each plane's writer took its stall.
+        for p in [Plane::Fill, Plane::Key] {
+            assert!(
+                DumpSink::take_writer_stall(&dir, p),
+                "{tag}: the {} writer stall did not land",
+                p.label()
+            );
+        }
+    }
     let (obs, key_tcs) = noplayout_oracle::dump::read(&dir).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let spec = Spec {
@@ -301,9 +334,20 @@ const HOST_ATTEMPTS: usize = 3;
 /// really stalls a quiet plane does so every time and still fails (ADR 0066 §7). Each re-run
 /// is printed.
 fn dump_run_quiet(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>, quiet: &[&str]) -> Run {
+    dump_run_quiet_with(tag, fault, freeze_at, None, quiet)
+}
+
+/// [`dump_run_quiet`] with a one-time writer stall on both planes (see [`dump_run_with`]).
+fn dump_run_quiet_with(
+    tag: &str,
+    fault: Option<Fault>,
+    freeze_at: Option<u64>,
+    writer_stall: WriterStall,
+    quiet: &[&str],
+) -> Run {
     let mut attempt = 1;
     loop {
-        let run = dump_run(tag, fault, freeze_at);
+        let run = dump_run_with(tag, fault, freeze_at, writer_stall);
         let s = stalls(&run.events);
         if attempt == HOST_ATTEMPTS || !s.iter().any(|p| quiet.contains(p)) {
             return run;
@@ -353,6 +397,42 @@ fn clean_dump_passes_the_mode_a_row() {
     assert!(r.pass, "{r:?}");
     assert_eq!(r.frames, 295);
     // The output's own counters agree with the oracle: no skipped slot, no half-sent pair.
+    assert_eq!(
+        (stats.slots_skipped, stats.pair_partial),
+        (0, 0),
+        "{stats:?}"
+    );
+    assert_eq!(stats.slots, 300, "{stats:?}");
+    assert!(stalls(&events).is_empty(), "{events:?}");
+}
+
+/// The clean row with both planes' dump writers pausing 600 ms on one file mid-run while the
+/// dump queue is full, as a Windows runner's file system does (t_1b194f86: both planes
+/// `SenderStall` 254–286 ms on all three attempts). The dump queue is there to absorb a slow
+/// disk (ADR 0070 §4), so the clean expectation holds unchanged: the row passes and neither
+/// plane reports a stall.
+///
+/// The pause waits for the queue to fill ([`DumpSink::create_stalling`]): on Windows CI the
+/// writer trails the debug-build pacer and the queue is already full, but where it keeps up
+/// (macOS here) the queue would first soak up 0.2–0.5 s of a fixed pause, more on a loaded
+/// host (a fixed 1.5 s pause passed 2 of 7 runs at load 30), and the repro would depend on
+/// the host's speed.
+#[test]
+fn clean_dump_absorbs_a_one_file_writer_stall_on_both_planes() {
+    let Run {
+        report: r,
+        events,
+        stats,
+        ..
+    } = dump_run_quiet_with(
+        "wstall",
+        None,
+        None,
+        Some((100, Duration::from_millis(600))),
+        &["fill", "key"],
+    );
+    assert!(r.pass, "{r:?}");
+    assert_eq!(r.frames, 295);
     assert_eq!(
         (stats.slots_skipped, stats.pair_partial),
         (0, 0),
