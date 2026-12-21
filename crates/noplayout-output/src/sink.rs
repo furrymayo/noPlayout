@@ -457,6 +457,9 @@ pub struct DumpSink {
     /// Tests only: the one-time writer pause, if any ([`DumpSink::create_stalling`]).
     #[cfg(test)]
     stall: Option<Arc<WriterStall>>,
+    /// Tests only: jobs queued and not yet written ([`DumpSink::pending_jobs`]).
+    #[cfg(test)]
+    pending: Arc<AtomicU64>,
 }
 
 /// Slots a dump may run behind its sender before `submit` blocks.
@@ -472,6 +475,31 @@ struct DumpJob {
     width: u32,
     height: u32,
     pixels: Arc<Converted>,
+    /// Tests only: counts this job in [`DumpSink::pending_jobs`] until it is dropped.
+    #[cfg(test)]
+    _pending: PendingJob,
+}
+
+/// Tests only: one job in its sink's pending count, from `submit` until the job is dropped:
+/// by the writer once its file and index line are written (the end of that loop pass, or a
+/// write error), or with a send that failed.
+#[cfg(test)]
+struct PendingJob(Arc<AtomicU64>);
+
+#[cfg(test)]
+impl PendingJob {
+    fn new(n: &Arc<AtomicU64>) -> Self {
+        n.fetch_add(1, Ordering::AcqRel);
+        Self(n.clone())
+    }
+}
+
+#[cfg(test)]
+impl Drop for PendingJob {
+    fn drop(&mut self) {
+        // Release: the job's file and index line are written before the count drops.
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl DumpSink {
@@ -498,7 +526,17 @@ impl DumpSink {
             writer: Some(writer),
             #[cfg(test)]
             stall: None,
+            #[cfg(test)]
+            pending: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// Tests only: the jobs `submit` has queued that the writer has not finished (file and
+    /// index line written). A harness clock waits for it to reach 0 before the next slot, so
+    /// the queue never fills behind a slow file (t_b2316526).
+    #[cfg(test)]
+    pub(crate) fn pending_jobs(&self) -> Arc<AtomicU64> {
+        self.pending.clone()
     }
 
     /// Tests only: [`DumpSink::create`] whose writer pauses for `stall` once, before creating
@@ -679,6 +717,8 @@ impl FrameSink for DumpSink {
             width: s.width,
             height: s.height,
             pixels,
+            #[cfg(test)]
+            _pending: PendingJob::new(&self.pending),
         };
         #[cfg(test)]
         if let Some(st) = &self.stall {
