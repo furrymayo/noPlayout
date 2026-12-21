@@ -5,12 +5,13 @@ use std::sync::Arc;
 use uuid::Uuid;
 const M4: &str = include_str!("../../../fixtures/test-shows/basketball.show.json");
 #[test]
-fn real_m4_migrates_to_v2_preserving_every_old_field() {
+fn real_m4_migrates_to_v3_preserving_every_old_field() {
     let original: serde_json::Value = serde_json::from_str(M4).unwrap();
     assert_eq!(original["schemaVersion"], 1);
     let show = Show::from_json(M4).unwrap();
-    assert_eq!(show.schema_version, 2);
+    assert_eq!(show.schema_version, 3);
     assert!(show.variables.is_empty());
+    assert!(show.media_pins.is_empty());
     assert!(
         show.items
             .iter()
@@ -19,6 +20,7 @@ fn real_m4_migrates_to_v2_preserving_every_old_field() {
     let mut upgraded = serde_json::to_value(&show).unwrap();
     upgraded["schemaVersion"] = json!(1);
     upgraded.as_object_mut().unwrap().remove("variables");
+    upgraded.as_object_mut().unwrap().remove("mediaPins");
     for item in upgraded["items"].as_array_mut().unwrap() {
         item.as_object_mut().unwrap().remove("links");
         item.as_object_mut().unwrap().remove("hiddenActions");
@@ -61,7 +63,7 @@ fn v2() -> Show {
     show
 }
 #[test]
-fn v2_round_trip_v1_refuses_v2_and_v3_refused() {
+fn v3_round_trip_v1_refuses_v3_and_v4_refused() {
     let show = v2();
     let saved = serde_json::to_string(&show).unwrap();
     assert_eq!(Show::from_json(&saved).unwrap(), show);
@@ -70,7 +72,7 @@ fn v2_round_trip_v1_refuses_v2_and_v3_refused() {
     let v1_refuses = |v: &serde_json::Value| v["schemaVersion"].as_u64() != Some(1);
     assert!(v1_refuses(&value));
     let mut newer = value;
-    newer["schemaVersion"] = json!(3);
+    newer["schemaVersion"] = json!(4);
     assert_eq!(
         Show::from_json(&newer.to_string()).unwrap_err(),
         vec![ValidationError {

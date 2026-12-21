@@ -6,6 +6,7 @@ import { configureApi, resetApi } from '../lib/api.ts';
 import { resetStore, store } from '../lib/store.svelte.ts';
 import { closeDialog, resetUi, toast, ui } from '../lib/ui.svelte.ts';
 import { shell as W } from '../wording/shell.ts';
+import { mediaW as MW } from '../wording/media.ts';
 import Dialogs from './Dialogs.svelte';
 import TopBar from './TopBar.svelte';
 import Toasts from './Toasts.svelte';
@@ -39,6 +40,9 @@ it.each([1, 2])('show menu renders the inventory count sentence for %s graphics'
   })) });
   mounted.push(mount(TopBar, { target: document.body }), mount(Dialogs, { target: document.body })); flushSync();
   document.querySelector<HTMLButtonElement>('[data-testid="show-menu-button"]')!.click(); await settle();
+  const checkImages = [...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')].find(b => b.textContent?.trim() === MW.CHECK_ALL)!;
+  expect(checkImages.disabled).toBe(true);
+  expect(checkImages.title).toBe(MW.NO_IMAGES);
   document.querySelector<HTMLButtonElement>('.show-row')!.click(); await settle();
   expect(document.querySelector('[data-testid="dialog"]')?.textContent).toContain(W.ON_AIR_COUNT(count, ['Main']));
   expect(document.querySelector('[data-testid="dialog"] h2')?.textContent).toBe(W.ON_AIR_TITLE);

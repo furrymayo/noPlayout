@@ -27,6 +27,8 @@ fn normalize(value: &mut Value, ids: &mut BTreeMap<String, String>) {
                         | "utcUs"
                         | "anchorServerUs"
                         | "anchorUtcMs"
+                        | "fetchedAt"
+                        | "checkedAt"
                         | "us"
                 ) && v.is_number()
                 {
@@ -53,9 +55,24 @@ fn wire_normalization_preserves_state_revisions_and_output_clock_identity() {
     assert_eq!(body["engine"]["epoch"], "00000000000000000000000000000000");
 }
 
+/// Normalize fetch/check times without erasing the media contract.
+#[test]
+fn wire_media_time_normalization_preserves_copy_src_and_state() {
+    let mut body = json!({"state":"saved", "pinLimit":false, "checkedAt":1234,
+        "copy":{"src":"/media/fixture.png", "fetchedAt":1234},
+        "fields":[{"key":"logo", "onAir":null}]});
+    normalize(&mut body, &mut BTreeMap::new());
+    assert_eq!(body["checkedAt"], 0);
+    assert_eq!(body["copy"]["fetchedAt"], 0);
+    assert_eq!(body["copy"]["src"], "/media/fixture.png");
+    assert_eq!(body["state"], "saved");
+    assert_eq!(body["pinLimit"], false);
+    assert_eq!(body["fields"], json!([{"key":"logo", "onAir":null}]));
+}
+
 /// A wire fixture samples quiescent state, never a race against the initial write or a
 /// real autosave debounce. Preserve every state/revision field and wait for real completion.
-async fn saved(h: &HttpRig) {
+pub(super) async fn saved(h: &HttpRig) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let snapshot = h.rig.handle.snapshot().await.unwrap();
@@ -89,6 +106,24 @@ async fn openapi_wire_fixtures_match_real_handlers() {
     );
     let mut ids = BTreeMap::new();
     let mut add = |name: &str, ty: &str, mut body: Value| {
+        if name.starts_with("mediaHealth") {
+            // Only event wall times vary in these real on-air Health samples.
+            for event in body["events"].as_array_mut().unwrap() {
+                assert!(event["atUtcMs"].is_number());
+                event["atUtcMs"] = json!(0);
+            }
+        }
+        if name == "mediaList" {
+            // Only this owned server's ephemeral bind port is nondeterministic. Preserve
+            // the typed host/path and all delivery/state fields from the real handler.
+            for entry in body["media"].as_array_mut().unwrap() {
+                let mut url = url::Url::parse(entry["url"].as_str().unwrap()).unwrap();
+                if url.host_str() == Some("saved.test") {
+                    url.set_port(None).unwrap();
+                    entry["url"] = json!(url.as_str());
+                }
+            }
+        }
         // SettingsStore seeds its optimistic-concurrency revision from wall time.
         if name == "settings" {
             body["rev"] = json!(1);
@@ -403,6 +438,7 @@ async fn variable_samples() -> Vec<(&'static str, &'static str, Value)> {
         samples.push((name, ty, r.body));
     }
     samples.extend(super::links::samples().await);
+    samples.extend(super::media::samples().await);
     // No 409 fixture: an actor always has an open (at least Untitled) show; there is no close.
     samples
 }

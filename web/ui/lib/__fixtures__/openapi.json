@@ -386,6 +386,21 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "ErrorCategory": {
+        "description": "What the API, events and the UI learn about a failed fetch: a category only, never a body\nor a resolved address (§4.7).",
+        "enum": [
+          "unreachable",
+          "timeout",
+          "blockedAddress",
+          "lanNotApproved",
+          "notAnImage",
+          "tooLarge",
+          "unsafeSvg",
+          "tls",
+          "httpStatus"
+        ],
+        "type": "string"
+      },
       "EventFrame": {
         "description": "One frame on `/ws/events`.",
         "properties": {
@@ -467,6 +482,34 @@
         },
         "required": [
           "variableId"
+        ],
+        "type": "object"
+      },
+      "LanHostBody": {
+        "additionalProperties": false,
+        "description": "A LAN image host to approve on this machine: `host:port`, or a link whose host and port\nare taken (the scheme default when the link names none).",
+        "properties": {
+          "host": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
+      },
+      "LanImageHosts": {
+        "description": "The approved list after the write.",
+        "properties": {
+          "lanImageHosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lanImageHosts"
         ],
         "type": "object"
       },
@@ -601,6 +644,283 @@
           }
         ]
       },
+      "MediaCopy": {
+        "description": "The saved copy on this computer (the pin without its hash).",
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fetchedAt": {
+            "description": "UTC ms of the fetch that produced the copy.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "height": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mediaType": {
+            "$ref": "#/components/schemas/MediaType"
+          },
+          "src": {
+            "description": "Root-relative engine URL; never the web address.",
+            "type": "string"
+          },
+          "width": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "src",
+          "mediaType",
+          "bytes",
+          "width",
+          "height",
+          "fetchedAt"
+        ],
+        "type": "object"
+      },
+      "MediaDelivery": {
+        "enum": [
+          "copy",
+          "web",
+          "none"
+        ],
+        "type": "string"
+      },
+      "MediaEntry": {
+        "description": "One web image of the open show (§8). Every optional field is present (`null` when absent)\nso the UI composes reason × consequence from a stable shape; nothing here is a resolved\naddress or a response body (§4.7).",
+        "properties": {
+          "approvalHost": {
+            "description": "For `lanNotApproved`: the `host:port` to approve, as typed in the URL or in the refused\nredirect hop; never a resolved address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blanked": {
+            "description": "What delivery does right now: `true` when the field is sent as `\"\"` (§3.1, §5.4).",
+            "type": "boolean"
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCategory",
+                "description": "The latest attempt's error category this session, or the literal refusal."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changedAtOpen": {
+            "description": "The show-open pass replaced the copy with different bytes (§6.2 a/c); engine memory,\ncleared by the next explicit show save or by \"Use previous image\".",
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "description": "UTC ms of the last successful check (a 304 or a fetch) this session; not saved.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "copy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaCopy",
+                "description": "The saved copy air uses, verified present on this computer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/MediaFieldUse"
+            },
+            "type": "array"
+          },
+          "items": {
+            "description": "Items whose image fields use the link.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "large": {
+            "description": "The copy is above 2048 × 2048 (§4.5).",
+            "type": "boolean"
+          },
+          "pinLimit": {
+            "description": "Refused at the per-show saved-copy cap; explicit refresh/open permits a retry.",
+            "type": "boolean"
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaPrevious",
+                "description": "The copy this one replaced, when there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/MediaState"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "state",
+          "category",
+          "copy",
+          "checkedAt",
+          "previous",
+          "approvalHost",
+          "blanked",
+          "changedAtOpen",
+          "large",
+          "items",
+          "pinLimit",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "MediaFieldUse": {
+        "properties": {
+          "item": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "onAir": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OnAirHold"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "key",
+          "onAir"
+        ],
+        "type": "object"
+      },
+      "MediaList": {
+        "properties": {
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/MediaEntry"
+            },
+            "type": "array"
+          },
+          "notSaved": {
+            "description": "Web images not saved for offline (the Health count).",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "media",
+          "notSaved"
+        ],
+        "type": "object"
+      },
+      "MediaPrevious": {
+        "description": "The copy \"Use previous image\" would bring back.",
+        "properties": {
+          "fetchedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fetchedAt"
+        ],
+        "type": "object"
+      },
+      "MediaRefreshBody": {
+        "additionalProperties": false,
+        "description": "`{url?}`: one link of the show, or every link when absent.",
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "MediaRefreshOutcome": {
+        "properties": {
+          "queued": {
+            "description": "Links queued for a fetch.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "type": "object"
+      },
+      "MediaState": {
+        "description": "One link's state on the API (§8).",
+        "enum": [
+          "saved",
+          "fetching",
+          "notSaved",
+          "unreachableUsingCopy",
+          "refused"
+        ],
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "The image types the store accepts (§4.5), sniffed from magic bytes; `Content-Type` is never\nconsulted. The serialized name is the pin's `mediaType`; the extension names the store file.",
+        "enum": [
+          "png",
+          "jpeg",
+          "gif",
+          "webp",
+          "avif",
+          "svg"
+        ],
+        "type": "string"
+      },
+      "MediaUrlBody": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "Mono": {
         "description": "Monotonic part of a timestamp: the engine run and microseconds since it started.",
         "properties": {
@@ -725,6 +1045,29 @@
           "stepCount",
           "atEnd",
           "journalLen"
+        ],
+        "type": "object"
+      },
+      "OnAirHold": {
+        "properties": {
+          "held": {
+            "$ref": "#/components/schemas/MediaDelivery"
+          },
+          "heldFetchedAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "next": {
+            "$ref": "#/components/schemas/MediaDelivery"
+          }
+        },
+        "required": [
+          "held",
+          "heldFetchedAt",
+          "next"
         ],
         "type": "object"
       },
@@ -2234,7 +2577,7 @@
                 }
               }
             },
-            "description": "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056)"
+            "description": "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056). playout.instances[].warningTone is warn or error alongside warning, omitted without a warning; a blank-held media warning makes the joined note error (D-064)."
           }
         },
         "summary": "Health, with the settings store's recovery status (never its document) and the public\nlistener's state.",
@@ -2453,6 +2796,141 @@
         "summary": "One graphic with its manifest.",
         "tags": [
           "library"
+        ]
+      }
+    },
+    "/api/v1/media/lan-hosts": {
+      "post": {
+        "operationId": "lan_hosts_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanHostBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanImageHosts"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "not the launch token from this computer"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve a LAN image host on this machine (ADR 0177 §5.3): a settings write to\n`media.lanImageHosts` that accepts **only the launch token** from loopback (the app on this\ncomputer). A remote scope or access-token client gets 403 with a plain message. The\napproval lets the resolver return private-range addresses for that exact `host:port`;\nloopback, link-local and the other always-refused classes stay refused (§5.2). Links the\napproval unblocks are fetched (§5.4).",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/v1/media/lan-hosts/{host}": {
+      "delete": {
+        "operationId": "lan_hosts_remove",
+        "parameters": [
+          {
+            "description": "The approved `host:port`, percent-encoded",
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanImageHosts"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "not the launch token from this computer"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove an approved LAN image host (`host:port`, percent-encoded) on this machine: the same\nlaunch-token-only gate as approval (§5.3). Later fetches of that host are refused again;\ncopies already saved stay in use and nothing on air changes. Removing a host that is not in\nthe list answers the list unchanged.",
+        "tags": [
+          "media"
         ]
       }
     },
@@ -3365,6 +3843,155 @@
         "summary": "Send an item's pending changes (Live updates off) to its on-air instances.",
         "tags": [
           "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/media": {
+      "get": {
+        "operationId": "media_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaList"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Every web image of the open show: `state` (`saved`, `fetching`, `notSaved`,\n`unreachableUsingCopy`, `refused`), `category`, the saved `copy` (no bytes, no hash),\n`checkedAt`, `previous`, `approvalHost` for `lanNotApproved`, `blanked` (what delivery does\nright now) and `changedAtOpen`.",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/v1/rundown/media/refresh": {
+      "post": {
+        "operationId": "media_refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MediaRefreshBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRefreshOutcome"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "\"Refresh from link\" (`{url}`) or \"Check all links\" (empty body or `{}`): an unconditional\nfetch of links already in the show; a failure keeps the last good copy. A URL no item uses\nis 404: this is not a fetch endpoint.",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/v1/rundown/media/use-previous": {
+      "post": {
+        "operationId": "media_use_previous",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaUrlBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaEntry"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "\"Use previous image\": swap a link's current copy with the one it replaced (reversible the\nsame way). 409 without a previous copy or when that copy is not on this computer.",
+        "tags": [
+          "media"
         ]
       }
     },
@@ -5291,6 +5918,10 @@
     {
       "description": "Show variables and frozen linked-field contracts (S1)",
       "name": "variables"
+    },
+    {
+      "description": "Web-linked images pinned to a local copy (ADR 0177, D-064)",
+      "name": "media"
     },
     {
       "description": "Show files",

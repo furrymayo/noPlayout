@@ -12,6 +12,7 @@ import type {
   TallyItem,
 } from '../../lib/types.ts';
 import { playout as W } from '../../wording/playout.ts';
+import type { MediaRowTag } from '../../lib/media.ts';
 
 export interface ItemRow {
   kind: 'item';
@@ -29,6 +30,7 @@ export interface ItemRow {
   missing: boolean;
   selected: boolean;
   item: RundownItem;
+  media?: MediaRowTag;
 }
 
 export interface GroupRow {
@@ -56,6 +58,7 @@ export interface RowsInput {
   stepCount: (graphicId: GraphicId) => number | undefined;
   /** Auto-expansion on cue is view-only, never a document edit (D12). */
   expandedGroups?: readonly string[];
+  mediaTags?: ReadonlyMap<ItemId, MediaRowTag>;
 }
 
 /** "Video Board" → "VB", "Main" → "M" (up to three initials). */
@@ -141,6 +144,7 @@ export function rundownRows(input: RowsInput, cache?: Map<string, Row>): Row[] {
         ? initials(channelName(item.target.channelId))
         : null;
     const meta = stepMeta(item, channels, stepCount);
+    const media = input.mediaTags?.get(item.id);
     const tag = onAir ? 'on' : cued ? 'pvw' : null;
     const missing = libraryIds !== null && !libraryIds.has(item.graphic.id);
     const isSelected = selected === item.id;
@@ -151,10 +155,11 @@ export function rundownRows(input: RowsInput, cache?: Map<string, Row>): Row[] {
     const row: ItemRow = previous?.kind === 'item' && previous.item === item &&
       previous.takeId === item.takeId && previous.name === item.name && previous.groupId === gid &&
       previous.meta === meta && previous.tag === tag && previous.chip === chip &&
+      previous.media?.tone === media?.tone && previous.media?.hover === media?.hover &&
       previous.missing === missing && previous.selected === isSelected
       ? previous : {
           kind: 'item', id: item.id, takeId: item.takeId, name: item.name, groupId: gid,
-          meta, tag, chip, missing, selected: isSelected, item,
+          meta, tag, chip, missing, selected: isSelected, item, ...(media ? { media } : {}),
         };
     cache?.set(key, row); retained.add(key);
     rows.push(row);

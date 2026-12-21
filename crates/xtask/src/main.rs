@@ -346,6 +346,7 @@ fn kit() -> Result<()> {
         "lib/show_calibration.py",
         "lib/show_keys.py",
         "lib/show-kit.py",
+        "lib/d064-kit.py",
         "lib/show_fixtures.py",
         "lib/s1_common.py",
         "lib/s1-rows.py",
@@ -378,6 +379,10 @@ fn kit() -> Result<()> {
     paths.arg(dest.join("scripts/lib/show-kit.py"));
     paths.arg("--check-paths").arg(&dest);
     status(paths)?;
+    let mut d064_paths = Command::new("python3");
+    d064_paths.arg(dest.join("scripts/lib/d064-kit.py"));
+    d064_paths.arg("--check-paths").arg(&dest);
+    status(d064_paths)?;
     let mut tar = Command::new("tar");
     tar.arg("-czf")
         .arg(base.join(format!("{name}.tar.gz")))

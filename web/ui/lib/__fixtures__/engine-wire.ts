@@ -97,6 +97,9 @@ export const starting = {
       "state": "saved"
     },
     "instances": [],
+    "mediaBlanked": 0,
+    "mediaNotSaved": 0,
+    "mediaTotal": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -242,6 +245,9 @@ export const listening = {
       "state": "saved"
     },
     "instances": [],
+    "mediaBlanked": 0,
+    "mediaNotSaved": 0,
+    "mediaTotal": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -389,6 +395,9 @@ export const failed = {
       "state": "saved"
     },
     "instances": [],
+    "mediaBlanked": 0,
+    "mediaNotSaved": 0,
+    "mediaTotal": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -1138,11 +1147,12 @@ export const document = {
   "groups": [],
   "id": "00000000-0000-7000-8000-000000000001",
   "items": [],
+  "mediaPins": {},
   "name": "Renamed",
   "onAir": {
     "journal": "fixture.onair.jsonl"
   },
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "takeIdKeys": [],
   "variables": []
 } satisfies Wire.Show;
@@ -1203,6 +1213,9 @@ export const settings = {
       },
       "inEditMode": false,
       "layout": "standard"
+    },
+    "media": {
+      "lanImageHosts": []
     },
     "rosstalk": {
       "enabled": false,
@@ -1859,3 +1872,399 @@ export const linkNonScalar422 = {
   "title": "Lists and groups can't be linked yet.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
+
+export const mediaList = {
+  "media": [
+    {
+      "approvalHost": null,
+      "blanked": true,
+      "category": "blockedAddress",
+      "changedAtOpen": false,
+      "checkedAt": null,
+      "copy": null,
+      "fields": [
+        {
+          "item": "00000000-0000-7000-8000-000000000011",
+          "key": "logo",
+          "onAir": null
+        }
+      ],
+      "items": [
+        "00000000-0000-7000-8000-000000000011"
+      ],
+      "large": false,
+      "pinLimit": false,
+      "previous": null,
+      "state": "refused",
+      "url": "http://localhost/logo.png"
+    },
+    {
+      "approvalHost": null,
+      "blanked": false,
+      "category": null,
+      "changedAtOpen": false,
+      "checkedAt": 0,
+      "copy": {
+        "bytes": 45,
+        "fetchedAt": 0,
+        "height": 16,
+        "mediaType": "png",
+        "src": "/media/fbd6815d474a3226d1c1e7f3810c45cb331ca414203229033dd11e85fd8ed99a.png",
+        "width": 16
+      },
+      "fields": [
+        {
+          "item": "00000000-0000-7000-8000-000000000012",
+          "key": "logo",
+          "onAir": null
+        }
+      ],
+      "items": [
+        "00000000-0000-7000-8000-000000000012"
+      ],
+      "large": false,
+      "pinLimit": false,
+      "previous": null,
+      "state": "saved",
+      "url": "http://saved.test/logo.png"
+    }
+  ],
+  "notSaved": 1
+} satisfies Wire.MediaList;
+
+export const mediaRefresh = {
+  "queued": []
+} satisfies Wire.MediaRefreshOutcome;
+
+export const mediaRefresh404 = {
+  "kind": "notFound",
+  "status": 404,
+  "title": "No item in this show uses this web address now. Check the field: its address may have just changed.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const mediaUsePrevious409 = {
+  "kind": "conflict",
+  "status": 409,
+  "title": "There's no other saved image of this web address to switch to. The current one stays in use.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const lanHosts403 = {
+  "status": 403,
+  "title": "Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const lanHostRemove403 = {
+  "status": 403,
+  "title": "Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const mediaHealthWarn = {
+  "channels": [],
+  "engine": {
+    "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": false,
+    "state": "running",
+    "uptime_ms": 0,
+    "version": "0.0.1"
+  },
+  "epoch": "00000000000000000000000000000000",
+  "events": [
+    {
+      "atUtcMs": 0,
+      "text": "1 Logo · Team logo: noPlayout doesn't load images from this address.",
+      "tone": "warn"
+    }
+  ],
+  "listener": {
+    "port": 8686,
+    "scope": "anyone",
+    "state": "listening"
+  },
+  "ndi": {
+    "runtime": {
+      "detail": null,
+      "install_url": null,
+      "searched": [],
+      "state": "unknown",
+      "version": null
+    }
+  },
+  "output": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "playout": {
+    "autosave": {
+      "state": "saved"
+    },
+    "instances": [
+      {
+        "channel": "1",
+        "journalLen": 1,
+        "layer": 1,
+        "name": "1 Logo",
+        "warning": "Team logo won't show on air: noPlayout doesn't load images from this address.",
+        "warningTone": "warn"
+      }
+    ],
+    "mediaBlanked": 1,
+    "mediaNotSaved": 1,
+    "mediaTotal": 2,
+    "restoreOfferPending": false,
+    "show": {
+      "id": "00000000-0000-7000-8000-000000000013",
+      "name": "Untitled show"
+    },
+    "unknownTakeIds": []
+  },
+  "remote": {
+    "eventClients": 0,
+    "httpRequestsPerMin": 0
+  },
+  "renderer": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "settings": {
+    "degraded": [],
+    "harnessMode": false,
+    "loadedFrom": "defaults",
+    "migrated": null,
+    "newerVersionHeld": false,
+    "rejected": [],
+    "runningNow": [
+      {
+        "asSaved": true,
+        "resource": "Main"
+      },
+      {
+        "asSaved": true,
+        "resource": "Remote control"
+      },
+      {
+        "asSaved": true,
+        "resource": "RossTalk"
+      }
+    ],
+    "warnings": []
+  }
+} satisfies Wire.HealthView;
+
+export const mediaHealthError = {
+  "channels": [],
+  "engine": {
+    "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": false,
+    "state": "running",
+    "uptime_ms": 0,
+    "version": "0.0.1"
+  },
+  "epoch": "00000000000000000000000000000000",
+  "events": [
+    {
+      "atUtcMs": 0,
+      "text": "1 Logo · Team logo: noPlayout doesn't load images from this address.",
+      "tone": "warn"
+    }
+  ],
+  "listener": {
+    "port": 8686,
+    "scope": "anyone",
+    "state": "listening"
+  },
+  "ndi": {
+    "runtime": {
+      "detail": null,
+      "install_url": null,
+      "searched": [],
+      "state": "unknown",
+      "version": null
+    }
+  },
+  "output": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "playout": {
+    "autosave": {
+      "state": "saved"
+    },
+    "instances": [
+      {
+        "channel": "1",
+        "journalLen": 1,
+        "layer": 1,
+        "name": "1 Logo",
+        "warning": "Team logo: On air it shows no image. The next TAKE shows the saved copy.",
+        "warningTone": "error"
+      }
+    ],
+    "mediaBlanked": 0,
+    "mediaNotSaved": 0,
+    "mediaTotal": 1,
+    "restoreOfferPending": false,
+    "show": {
+      "id": "00000000-0000-7000-8000-000000000013",
+      "name": "Untitled show"
+    },
+    "unknownTakeIds": []
+  },
+  "remote": {
+    "eventClients": 0,
+    "httpRequestsPerMin": 0
+  },
+  "renderer": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "settings": {
+    "degraded": [],
+    "harnessMode": false,
+    "loadedFrom": "defaults",
+    "migrated": null,
+    "newerVersionHeld": false,
+    "rejected": [],
+    "runningNow": [
+      {
+        "asSaved": true,
+        "resource": "Main"
+      },
+      {
+        "asSaved": true,
+        "resource": "Remote control"
+      },
+      {
+        "asSaved": true,
+        "resource": "RossTalk"
+      }
+    ],
+    "warnings": []
+  }
+} satisfies Wire.HealthView;
+
+export const mediaHealthNoWarning = {
+  "channels": [],
+  "engine": {
+    "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": false,
+    "state": "running",
+    "uptime_ms": 0,
+    "version": "0.0.1"
+  },
+  "epoch": "00000000000000000000000000000000",
+  "events": [
+    {
+      "atUtcMs": 0,
+      "text": "1 Logo · Team logo: noPlayout doesn't load images from this address.",
+      "tone": "warn"
+    }
+  ],
+  "listener": {
+    "port": 8686,
+    "scope": "anyone",
+    "state": "listening"
+  },
+  "ndi": {
+    "runtime": {
+      "detail": null,
+      "install_url": null,
+      "searched": [],
+      "state": "unknown",
+      "version": null
+    }
+  },
+  "output": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "playout": {
+    "autosave": {
+      "state": "saved"
+    },
+    "instances": [
+      {
+        "channel": "1",
+        "journalLen": 1,
+        "layer": 1,
+        "name": "2 Logo"
+      }
+    ],
+    "mediaBlanked": 0,
+    "mediaNotSaved": 0,
+    "mediaTotal": 1,
+    "restoreOfferPending": false,
+    "show": {
+      "id": "00000000-0000-7000-8000-000000000013",
+      "name": "Untitled show"
+    },
+    "unknownTakeIds": []
+  },
+  "remote": {
+    "eventClients": 0,
+    "httpRequestsPerMin": 0
+  },
+  "renderer": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "settings": {
+    "degraded": [],
+    "harnessMode": false,
+    "loadedFrom": "defaults",
+    "migrated": null,
+    "newerVersionHeld": false,
+    "rejected": [],
+    "runningNow": [
+      {
+        "asSaved": true,
+        "resource": "Main"
+      },
+      {
+        "asSaved": true,
+        "resource": "Remote control"
+      },
+      {
+        "asSaved": true,
+        "resource": "RossTalk"
+      }
+    ],
+    "warnings": []
+  }
+} satisfies Wire.HealthView;

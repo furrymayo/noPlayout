@@ -148,6 +148,25 @@ pub fn keep_stored_token(value: &mut Value, stored: Option<&str>) {
         };
     }
 }
+/// `media.lanImageHosts` is approved only through the launch-token-only routes (ADR 0177
+/// §5.3). A PUT from anything but the launch token keeps the stored list, silently, so a LAN
+/// Settings page round-trips without harm; the launch token (the app on this computer) may
+/// change it. A document that leaves `media.lanImageHosts` out keeps the stored list too: the
+/// only way to clear approvals is an explicit empty list from the launch token.
+pub fn keep_stored_lan_hosts(value: &mut Value, stored: &[String], launch: bool) {
+    let Some(document) = value.as_object_mut() else {
+        return;
+    };
+    let media = document
+        .entry("media")
+        .or_insert_with(|| Value::Object(Default::default()));
+    let Some(media) = media.as_object_mut() else {
+        return;
+    };
+    if !launch || !media.contains_key("lanImageHosts") {
+        media.insert("lanImageHosts".into(), json!(stored));
+    }
+}
 fn revision(headers: &HeaderMap) -> Result<u64, Problem> {
     headers
         .get(header::IF_MATCH)
@@ -175,15 +194,21 @@ async fn put(
     State(state): State<RouteState>,
     headers: HeaderMap,
     Query(q): Query<Options>,
+    credential: Option<axum::Extension<crate::http::SocketCredential>>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<ApplyResult>, Problem> {
     let h = available(&state)?;
     let rev = revision(&headers)?;
     let Json(mut value) = body.map_err(|_| Problem::new(422, "Check your settings.", json!({"errors":[FieldError { path: "/".into(), message: "Check this setting.".into() }]})))?;
-    keep_stored_token(
-        &mut value,
-        h.snapshot().document.server.access_token.as_deref(),
+    let snapshot = h.snapshot();
+    keep_stored_token(&mut value, snapshot.document.server.access_token.as_deref());
+    // ADR 0177 §5.3: LAN image approvals change only through the launch-token-only routes or
+    // the app itself; an ungated router carries no credential and counts as remote.
+    let launch = matches!(
+        credential.as_deref(),
+        Some(crate::http::SocketCredential::Launch(_))
     );
+    keep_stored_lan_hosts(&mut value, &snapshot.document.media.lan_image_hosts, launch);
     h.put(rev, value, q.confirm_restart.as_deref() == Some("1"))
         .await
         .map(Json)

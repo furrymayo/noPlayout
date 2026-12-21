@@ -5,6 +5,7 @@
   // tint, cued rows the green ones, the selected row the 2 px focus outline. Row height 38.
   // Inline editors for the name and the Take ID (double-click the number, UI.md §2.7).
   import { playout as W } from '../../wording/playout.ts';
+  import { mediaW as MW } from '../../wording/media.ts';
   import type { ItemRow } from './derive.ts';
   import InlineEdit from './InlineEdit.svelte';
 
@@ -127,6 +128,7 @@
     {:else if row.tag === 'pvw'}
       <span class="chip tag-pvw" data-testid="row-tag">{W.TAG_PVW}</span>
     {/if}
+    {#if row.media}<span class="media-tag {row.media.tone}" title={row.media.hover} data-testid="row-media" data-tone={row.media.tone}>{row.media.tone === 'error' ? '● !' : '▲'} {MW.TAG}</span>{/if}
     <button type="button" class="quiet more" aria-label={W.ROW_MENU} data-testid="row-menu" onclick={onMenuButton}>⋯</button>
   </span>
 </div>
@@ -249,6 +251,7 @@
     background: var(--tally-preview);
     color: var(--tally-preview-ink);
   }
+  .media-tag { font-size:var(--size-small); } .media-tag.error { color:var(--error); } .media-tag.warn { color:var(--warn); }
   .more {
     width: 24px;
     height: 24px;

@@ -604,6 +604,15 @@ pub struct PlayoutHealth {
     /// Take IDs asked for that no item has (UI.md §2.7), newest last.
     #[serde(default)]
     pub unknown_take_ids: Vec<UnknownTakeId>,
+    /// Linked images not saved for offline (ADR 0177 §8).
+    #[serde(default)]
+    pub media_not_saved: usize,
+    /// Distinct web images in the open show (ADR 0177 §8).
+    #[serde(default)]
+    pub media_total: usize,
+    /// Web images currently blanked without a saved copy.
+    #[serde(default)]
+    pub media_blanked: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -639,6 +648,16 @@ pub struct PlayoutInstanceHealth {
     pub journal_len: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// Worst contributing warning: a blank-held image is an error, all others are warnings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning_tone: Option<PlayoutWarningTone>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayoutWarningTone {
+    Warn,
+    Error,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

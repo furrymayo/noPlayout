@@ -17,7 +17,20 @@ pub struct Settings {
     pub diagnostics: Diagnostics,
     pub rosstalk: RossTalk,
     pub source_connections: Map<String, Value>,
+    /// Pinned-link images (ADR 0177 §5). Additive in v1: older documents omit it.
+    #[serde(default)]
+    pub media: Media,
 }
+/// LAN image hosts approved on this machine (ADR 0177 §5.1): `host:port`, lower-cased.
+/// Approval lives here, per machine, never in a show.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Media {
+    #[serde(default)]
+    pub lan_image_hosts: Vec<String>,
+}
+/// At most this many approved hosts.
+pub const MAX_LAN_IMAGE_HOSTS: usize = 64;
 // Do not derive Debug: neither the document nor a listener step may print access tokens.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -201,6 +214,7 @@ impl Default for Settings {
                 port: 7788,
             },
             source_connections: Map::new(),
+            media: Media::default(),
         }
     }
 }
@@ -253,6 +267,19 @@ fn check_shape(value: &Value, template: &Value, path: &str, errors: &mut Vec<Fie
     if path == "/sourceConnections" {
         if !value.is_object() {
             errors.push(field(path, "Check this setting."));
+        }
+        return;
+    }
+    if path == "/media/lanImageHosts" {
+        match value.as_array() {
+            Some(hosts) => {
+                for (i, host) in hosts.iter().enumerate() {
+                    if !host.is_string() {
+                        errors.push(field(&format!("{path}/{i}"), "Check this setting."));
+                    }
+                }
+            }
+            None => errors.push(field(path, "Check this setting.")),
         }
         return;
     }
@@ -309,7 +336,9 @@ fn check_shape(value: &Value, template: &Value, path: &str, errors: &mut Vec<Fie
                 }
             }
             for key in fields.keys() {
-                if !values.contains_key(key) && !fields[key].is_null() {
+                // `media` is additive (ADR 0177): a document from before it is complete.
+                let additive = path.is_empty() && key == "media";
+                if !values.contains_key(key) && !fields[key].is_null() && !additive {
                     errors.push(field(&format!("{path}/{key}"), "Check this setting."));
                 }
             }
@@ -483,6 +512,30 @@ pub fn validate(doc: &Settings) -> Vec<FieldError> {
     for action in doc.hotkeys.bindings.keys() {
         if !ACTIONS.iter().any(|(a, _, _)| a == action) {
             err(&format!("/hotkeys/bindings/{action}"), "Choose an action.");
+        }
+    }
+    if doc.media.lan_image_hosts.len() > MAX_LAN_IMAGE_HOSTS {
+        err(
+            "/media/lanImageHosts",
+            crate::playout::wording::media::LAN_HOSTS_TOO_MANY,
+        );
+    }
+    let mut hosts = HashSet::new();
+    for (i, host) in doc.media.lan_image_hosts.iter().enumerate() {
+        // Stored normalised (lower-cased `host:port`), so a stored entry parses to itself; a
+        // repeat in any case is a duplicate.
+        let normalised =
+            crate::media::address::parse_lan_host(host).as_deref() == Some(host.as_str());
+        let duplicate = !hosts.insert(host.to_ascii_lowercase());
+        if !normalised || duplicate {
+            err(
+                &format!("/media/lanImageHosts/{i}"),
+                if duplicate {
+                    crate::playout::wording::media::LAN_HOST_DUPLICATE
+                } else {
+                    crate::playout::wording::media::LAN_HOST_INVALID
+                },
+            );
         }
     }
     errors

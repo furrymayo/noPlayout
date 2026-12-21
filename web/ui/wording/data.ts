@@ -71,8 +71,8 @@ export const data = {
   MOVE_UP: 'Move up', // WORDING: Usopp to confirm
   MOVE_DOWN: 'Move down', // WORDING: Usopp to confirm
   UNSUPPORTED: "noPlayout can't edit this kind of field. The graphic uses its default.",
-  /** Hint under a file/image path: the package's assets folder. */
-  PATH_HINT: 'A file in the graphic\'s package, e.g. assets/logo.svg', // WORDING: Usopp to confirm
+  /** D64-23: other file fields; image fields use D64-22. */
+  PATH_HINT: "A file in the graphic's package, such as assets/logo.svg",
   COLOR_HEX: 'Hex', // WORDING: Usopp to confirm (label of the colour's text field)
   HOTKEYS_PAUSED: 'Hotkeys paused while typing',
 } as const;

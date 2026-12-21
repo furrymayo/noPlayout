@@ -17,6 +17,7 @@ pub mod http;
 pub mod instance;
 pub mod library;
 pub mod logging;
+pub mod media;
 pub mod monitor;
 pub mod outputs;
 pub mod paths;

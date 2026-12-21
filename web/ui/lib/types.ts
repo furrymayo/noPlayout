@@ -145,6 +145,7 @@ export type EventKind =
   | 'variableChanged'
   | 'variableDeleted'
   | 'variables'
+  | 'media'
   | 'heartbeat';
 
 /** One frame on `/ws/events`. */
@@ -250,7 +251,119 @@ export interface Show {
   dataSources: unknown[];
   takeIdKeys: TakeIdKey[];
   variables: Variable[];
+  /** Schema v3 (ADR 0177 §2): web-linked images pinned to a content-hashed local copy. */
+  mediaPins?: Record<string, MediaPin>;
   onAir?: Record<string, unknown> | null;
+}
+
+// ---- pinned-link images (ADR 0177, D-064) -------------------------------------------------------
+
+export type MediaType = 'png' | 'jpeg' | 'gif' | 'webp' | 'avif' | 'svg';
+
+export interface PreviousPin {
+  sha256: string;
+  mediaType: MediaType;
+  bytes: number;
+  width: number;
+  height: number;
+  fetchedAt: UtcMs;
+}
+
+export interface MediaPin extends PreviousPin {
+  etag?: string;
+  lastModified?: string;
+  /** The pin this one replaced, one level deep ("Use previous image"). */
+  previous?: PreviousPin;
+}
+
+export type MediaState = 'saved' | 'fetching' | 'notSaved' | 'unreachableUsingCopy' | 'refused';
+
+export type MediaErrorCategory =
+  | 'unreachable'
+  | 'timeout'
+  | 'blockedAddress'
+  | 'lanNotApproved'
+  | 'notAnImage'
+  | 'tooLarge'
+  | 'unsafeSvg'
+  | 'tls'
+  | 'httpStatus';
+
+/** The saved copy air uses (the pin without its hash). */
+export interface MediaCopy {
+  /** `/media/<sha256>.<ext>` on the engine origin: the only URL the UI may load the copy from (O1 thumbnail). */
+  src: string;
+  mediaType: MediaType;
+  bytes: number;
+  width: number;
+  height: number;
+  fetchedAt: UtcMs;
+}
+
+/** One web image of `GET /api/v1/rundown/media`; every optional value is present as `null`. */
+export interface MediaEntry {
+  url: string;
+  state: MediaState;
+  /** The latest attempt's error category, or the literal refusal. */
+  category: MediaErrorCategory | null;
+  copy: MediaCopy | null;
+  checkedAt: UtcMs | null;
+  previous: { fetchedAt: UtcMs } | null;
+  /** For `lanNotApproved`: the `host:port` to approve, as typed. */
+  approvalHost: string | null;
+  /** What delivery does right now: the field is sent as `""`. */
+  blanked: boolean;
+  /** The show-open pass replaced the copy with different bytes; cleared by an explicit save. */
+  changedAtOpen: boolean;
+  /** The copy is above 2048 × 2048. */
+  large: boolean;
+  items: ItemId[];
+  /** Not saved because the show already keeps 512 web images (D64-05). */
+  pinLimit: boolean;
+  /** Every image field that uses this web image (items[] stays as-is). */
+  fields: MediaFieldUse[];
+}
+
+export interface MediaFieldUse {
+  item: ItemId;
+  /** The image field's key in the item's graphic. */
+  key: string;
+  /** ADR 0177 §3.3: present only when this item has an instance on air whose held value for `key`
+   *  differs from what the next CUE/TAKE would send; otherwise null. */
+  onAir: OnAirHold | null;
+}
+
+export interface OnAirHold {
+  /** What the on-air instance holds: a saved copy (`/media/…`), the web address, or nothing (""). */
+  held: 'copy' | 'web' | 'none';
+  /** The held copy's save time when held === 'copy' and it is still known (current or previous pin), else null. */
+  heldFetchedAt: UtcMs | null;
+  /** What the next CUE/TAKE would send. */
+  next: 'copy' | 'web' | 'none';
+}
+
+export interface MediaSummary {
+  trigger: 'showOpen' | 'checkAll';
+  total: number;
+  saved: number;
+  notSaved: number;
+  blanked: number;
+  changed: number;
+  failedKeptCopy: number;
+}
+
+export interface MediaList {
+  media: MediaEntry[];
+  notSaved: number;
+}
+
+export interface MediaRefreshOutcome {
+  queued: string[];
+}
+
+/** `POST /api/v1/media/lan-hosts` and `DELETE /api/v1/media/lan-hosts/{host}` answer. */
+export interface LanImageHosts {
+  lanImageHosts: string[];
 }
 
 export interface Group {
@@ -668,6 +781,8 @@ export interface Settings {
   diagnostics: DiagnosticsSettings;
   rosstalk: RossTalkSettings;
   sourceConnections: Record<string, unknown>;
+  /** ADR 0177 §5: LAN image hosts approved on this machine (`host:port`). Additive. */
+  media?: { lanImageHosts: string[] };
 }
 
 export type LoadedFrom = 'settings' | 'lastGood' | 'defaults';
@@ -823,8 +938,14 @@ export interface PlayoutHealth {
   autosave: { state: string; reason?: string };
   restoreOfferPending: boolean;
   refusedShowFile?: { file: string; reason: string };
-  instances: { channel: ChannelId; layer: number; name: string; journalLen: number; warning?: string }[];
+  instances: { channel: ChannelId; layer: number; name: string; journalLen: number; warning?: string; warningTone?: 'warn' | 'error' }[];
   unknownTakeIds: { takeId: TakeId; atUtcMs: UtcMs }[];
+  /** ADR 0177 §8: distinct web images in the open show. */
+  mediaTotal?: number;
+  /** Web images without a saved copy in use. */
+  mediaNotSaved?: number;
+  /** Web images blanked at delivery. */
+  mediaBlanked?: number;
 }
 
 export interface RossTalkHealth {

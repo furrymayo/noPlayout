@@ -1,7 +1,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -494,9 +494,11 @@ impl Rundown {
     }
     /// Variables aren't historical. A snapshot may name a variable deleted since it was
     /// recorded; restore its field as today's typed value instead of an invalid binding.
+    /// Pinned links aren't either (ADR 0177 §2.3): undo and redo keep the current pins.
     fn restored_snapshot(&self, snapshot: &Show) -> Show {
         let mut restored = snapshot.clone();
         restored.variables = self.document.variables.clone();
+        restored.media_pins = self.document.media_pins.clone();
         restored.on_air = self.document.on_air.clone();
         let ids: HashSet<_> = restored.variables.iter().map(|v| v.id).collect();
         for saved in &mut restored.items {
@@ -546,6 +548,30 @@ impl Rundown {
             order_changed: false,
             take_id_remap: vec![],
         }
+    }
+
+    /// Replace the pinned links outside rundown history and revision (ADR 0177 §2.3), exactly
+    /// like variables: a background fetch never lands in, or is erased by, the operator's undo
+    /// stack. Refuses more than [`limits::MAX_MEDIA_PINS`] or a malformed pin; the actor marks
+    /// autosave dirty when this returns `true`.
+    pub fn store_media_pins(
+        &mut self,
+        pins: BTreeMap<String, MediaPin>,
+    ) -> Result<bool, ShowError> {
+        if pins == self.document.media_pins {
+            return Ok(false);
+        }
+        let mut candidate = self.document.clone();
+        candidate.media_pins = pins;
+        validate(&candidate)?;
+        limits::check(&candidate).map_err(|e| {
+            ShowError::Invalid(vec![ValidationError {
+                path: "mediaPins".into(),
+                message: e.to_string(),
+            }])
+        })?;
+        self.document.media_pins = candidate.media_pins;
+        Ok(true)
     }
 
     /// Persist variable state outside rundown history and revision (ADR 0171).
@@ -908,6 +934,7 @@ fn same_document(a: &Show, b: &Show) -> bool {
         && a.groups == b.groups
         && a.data_sources == b.data_sources
         && a.take_id_keys == b.take_id_keys
+        && a.media_pins == b.media_pins
         && a.on_air == b.on_air
         && a.items.len() == b.items.len()
         && a.items.iter().zip(&b.items).all(|(x, y)| same_item(x, y))

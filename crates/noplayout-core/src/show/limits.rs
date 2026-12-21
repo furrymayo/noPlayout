@@ -11,6 +11,8 @@ pub const MAX_ITEMS: usize = 5_000;
 pub const MAX_GROUPS: usize = 200;
 /// Largest serialized `data` object of one item.
 pub const MAX_ITEM_DATA_BYTES: usize = 256 * 1024;
+/// Pinned links per show (ADR 0177 §2.4); past it, new links stay "not saved".
+pub const MAX_MEDIA_PINS: usize = 512;
 
 // WORDING: Usopp to confirm (UI.md has no words for a refused show file).
 pub const FILE_TOO_LARGE: &str = "This show file is too large to open.";
@@ -20,6 +22,8 @@ pub const TOO_MANY_ITEMS: &str = "This show has too many items (the limit is 5,0
 pub const TOO_MANY_GROUPS: &str = "This show has too many groups (the limit is 200).";
 // WORDING: Usopp to confirm. `{item}` is "12 Scorebug".
 pub const ITEM_DATA_TOO_LARGE: &str = "{item} has too much data.";
+// D64-73
+pub const TOO_MANY_PINS: &str = "This show keeps more than 512 web images, the most a show can.";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LimitError {
@@ -31,6 +35,8 @@ pub enum LimitError {
     TooManyGroups,
     #[error("{}", ITEM_DATA_TOO_LARGE.replace("{item}", item))]
     ItemDataTooLarge { item: String },
+    #[error("{TOO_MANY_PINS}")]
+    TooManyPins,
 }
 
 /// The byte cap, checked before parsing.
@@ -145,6 +151,9 @@ pub fn check(show: &Show) -> Result<(), LimitError> {
     }
     if show.groups.len() > MAX_GROUPS {
         return Err(LimitError::TooManyGroups);
+    }
+    if show.media_pins.len() > MAX_MEDIA_PINS {
+        return Err(LimitError::TooManyPins);
     }
     for item in &show.items {
         let len = serde_json::to_vec(&item.data).map_or(usize::MAX, |v| v.len());

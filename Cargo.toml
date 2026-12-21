@@ -70,6 +70,15 @@ tokio-tungstenite = { version = "=0.29.0", default-features = false, features = 
 tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink"] }
 
+# Web-linked images (D-064, ADR 0177 §4): the engine's guarded HTTP client. rustls with the
+# `ring` provider already in the graph (no aws-lc-rs), platform trust store, no cookies, no
+# proxy; reqwest 0.13.5 was already locked through tauri. The renderer never links it (E-040).
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+url = { version = "=2.5.9" }
+# SVG reject parser (ADR 0177 §4.5); already in the lock through tauri.
+quick-xml = { version = "=0.42.0" }
+
 # Data
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157" }

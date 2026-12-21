@@ -32,6 +32,8 @@
   import { transportModel } from './transport/derive.ts';
   import * as entry from './transport/takeid-entry.ts';
   import Transport from './transport/Transport.svelte';
+  import { mediaTags } from '../lib/media.ts';
+  import { labelOf, type GddProperty } from './data/schema-form/model.ts';
   import { followSelection, keyHooks, resetView, view } from './view.svelte.ts';
 
   /** What the right column's snippets get (U2). */
@@ -55,6 +57,15 @@
   const name = (id: string) => channelName(id, store);
   let expandedGroups = $state<string[]>([]);
   const rowCache = new Map<string, Row>();
+  const imageTags = $derived.by(() => {
+    const items = new Map((doc?.items ?? []).map(i => [i.id, i]));
+    return mediaTags(store.media?.media ?? [], (id, key) => {
+      const item = items.get(id);
+      const schema = item ? library.manifests[item.graphic.id]?.schema : undefined;
+      const property = (schema as GddProperty | undefined)?.properties?.[key];
+      return key ? labelOf(key, property ?? {}) : '';
+    });
+  });
   const rows = $derived(
     doc
       ? rundownRows({
@@ -67,6 +78,7 @@
           libraryIds: libraryIds(library),
           stepCount: (g) => stepCountOf(g, library),
           expandedGroups,
+          mediaTags: imageTags,
         }, rowCache)
       : [],
   );

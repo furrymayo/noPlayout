@@ -57,6 +57,8 @@ export interface FieldModel {
   label: string;
   description?: string;
   kind: FieldKind;
+  /** ADR 0177 §1.1; only a top-level panel field is given an itemId by its caller. */
+  image?: boolean;
   required: boolean;
   default?: unknown;
   options?: SelectOption[];
@@ -147,6 +149,7 @@ function optionsOf(p: GddProperty): SelectOption[] {
 function fieldOf(key: string, p: GddProperty, required: boolean, depth: number, row = false): FieldModel {
   const kind = kindOf(p, depth, row);
   const f: FieldModel = { key, label: labelOf(key, p), kind, required };
+  if (baseType(p) === 'string' && gddHead(p) === 'file-path' && p.gddType?.endsWith('image-path')) f.image = true;
   if (typeof p.description === 'string' && p.description) f.description = p.description;
   if (p.default !== undefined) f.default = p.default;
   if (kind === 'select') f.options = optionsOf(p);

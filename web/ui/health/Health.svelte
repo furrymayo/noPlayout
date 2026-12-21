@@ -20,6 +20,9 @@
   import { setup as WSetup } from '../wording/setup.ts';
   import { baselineFor, countersSince, resetCounters, ring } from './ring.svelte.ts';
   import { eventsToShow } from './events.ts';
+  import { checkAllWebImages } from '../lib/media.svelte.ts';
+  import { mediaHealthNote } from '../lib/media.ts';
+  import { mediaW as MW } from '../wording/media.ts';
   import { count, metricTiles, pageLagLine, recoveryNotes, recoveryRows, standbyLine } from './recovery.ts';
   let notice = $state<RuntimeNotice>(null);
   const list = $derived(store.health?.channels ?? []);
@@ -45,6 +48,7 @@
       {@const summary = channelSummary(ch)}
       {@const onAir = store.playout?.channels[ch.id]?.onAir ?? []}
       {@const rows = recoveryRows(ch.recovery, onAir)}
+      {@const instanceWarnings = new Map((store.health?.playout?.instances ?? []).filter(i => i.channel === ch.id && i.warning).map(i => [onAir.find(e => e.layer === i.layer)?.instanceId ?? '', i]))}
       {@const standby = standbyLine(ch.recovery?.standby, (id) => onAir.find((e) => e.instanceId === id)?.graphicName ?? null)}
       {@const lag = pageLagLine(ch.recovery?.pages)}
       <article class="channel" data-testid="channel-{ch.id}">
@@ -64,7 +68,14 @@
           </tbody></table>{/if}
           {#if rows.some((r) => r.amber)}<p class="hint">{W.FIX_LINE}</p>{/if}
           {#if lag}<p class="hint">{lag}</p>{/if}
-          {#each recoveryNotes(ch.recovery, rows, new Map((store.health?.playout?.instances ?? []).filter((i) => i.channel === ch.id && i.warning).map((i) => [onAir.find((e) => e.layer === i.layer)?.instanceId ?? '', i.warning!])) , clockTime, false) as note}<p class="warn">{note}</p>{/each}
+          {#each rows as row (row.instanceId)}
+            {@const warning = instanceWarnings.get(row.instanceId)}
+            <!-- recoveryNotes emits this instance's engine warning first, then its recovery notes. -->
+            {#each recoveryNotes(ch.recovery, [row], new Map(warning?.warning ? [[row.instanceId, warning.warning]] : []), clockTime, false) as note, index}
+              {@const line = mediaHealthNote(note, index === 0 && warning?.warning ? warning.warningTone : undefined)}
+              <p class={line.tone}>{line.text}</p>
+            {/each}
+          {/each}
         {/if}
       </article>
     {/each}
@@ -77,6 +88,16 @@
         {#if store.health?.listener?.state === 'failed'}<p class="error">{W.LISTENER_FAILED(store.health.listener.reason)}</p>{/if}
         {#if store.health?.rosstalk}{@const r = store.health.rosstalk}<p class:error={r.state === 'failed'}>{r.state === 'off' ? W.ROSSTALK_OFF : r.state === 'failed' ? W.ROSSTALK_FAILED(r.reason ?? '') : W.ROSSTALK_ON(r.port, r.tcpClients)}</p>{/if}
       </section>
+    {/if}
+    {#if (store.health?.playout?.mediaTotal ?? 0) > 0}
+      {@const total = store.health!.playout!.mediaTotal!}
+      {@const unsaved = store.health!.playout!.mediaNotSaved ?? 0}
+      {@const blanked = store.health!.playout!.mediaBlanked ?? 0}
+      <section class="remote" data-testid="health-media"><div class="title-row">
+        <h2>{MW.HEALTH_LABEL}</h2>
+        <span class:warn={unsaved > 0}>{unsaved > 0 ? '▲' : '●'} {unsaved > 0 ? MW.HEALTH_NOT_SAVED(unsaved, total) : MW.HEALTH_SAVED(total)}{#if blanked > 0} <span class="error">● ! {MW.HEALTH_BLANKED(blanked)}</span>{/if}</span>
+        <button type="button" onclick={() => void checkAllWebImages()}>{MW.CHECK_ALL}</button>
+      </div></section>
     {/if}
     <section><div class="title-row"><h2>{W.EVENTS} <span class="hint">{W.EVENTS_NEWEST_FIRST}</span></h2><button type="button" onclick={() => resetCounters()}>{W.RESET_COUNTERS}</button></div>
       <ol>{#each events as event}<li class={event.tone} data-testid="event"><time>{clockTime(event.atUtcMs)}</time><span>{event.text}</span></li>{/each}</ol>

@@ -125,6 +125,8 @@ impl HttpRig {
             graphics: Arc::new(LibraryGraphics::new(library.clone())),
             health: health.clone(),
             options: PlayoutOptions::default(),
+            fetcher: crate::playout::tests::rig::offline_fetcher(),
+            lan_image_hosts: vec![],
         })
         .await;
         let rig = Rig {

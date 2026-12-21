@@ -22,11 +22,34 @@ pub fn init(log_dir: &Path, file_prefix: &str) -> anyhow::Result<WorkerGuard> {
         .max_log_files(MAX_LOG_FILES)
         .build(log_dir)?;
     let (file_writer, guard) = tracing_appender::non_blocking(appender);
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter =
+        capped_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")));
     tracing_subscriber::registry()
         .with(filter)
         .with(fmt::layer().with_writer(std::io::stderr))
         .with(fmt::layer().with_ansi(false).with_writer(file_writer))
         .try_init()?;
     Ok(guard)
+}
+
+fn capped_filter(filter: EnvFilter) -> EnvFilter {
+    // Connect targets are not diagnostics we retain, even under a global debug/trace filter.
+    // Added last so an explicit directive for either crate cannot undo this cap.
+    filter
+        .add_directive("hyper_util=info".parse().expect("static logging directive"))
+        .add_directive("reqwest=info".parse().expect("static logging directive"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connect_log_directives_stay_at_info_under_debug() {
+        for input in ["debug", "trace,hyper_util=trace,reqwest=trace"] {
+            let directives = capped_filter(EnvFilter::new(input)).to_string();
+            assert!(directives.contains("hyper_util=info"), "{directives}");
+            assert!(directives.contains("reqwest=info"), "{directives}");
+        }
+    }
 }

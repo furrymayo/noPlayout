@@ -1,0 +1,77 @@
+2026-12-21T13:57:18.056903Z  INFO noplayout_engine: engine starting version="0.0.1" data=<redacted>/data lock=<redacted>/data/engine.lock
+2026-12-21T13:57:18.057394Z  WARN noplayout_core::token: no launch token yet; creating one path=<redacted>/data/engine.token
+2026-12-21T13:57:18.073681Z  INFO noplayout_core::channels: channel format channel=1 width=1920 height=1080 rate="60000/1001"
+2026-12-21T13:57:18.074078Z  INFO noplayout_core::children: timing profile: rt=tc-pacer (default) pin=1 (default) kind="output process"
+2026-12-21T13:57:18.074846Z  INFO noplayout_core::children: launched kind="output process" pid=33977 exe=<kit>/bin/noplayout-output
+2026-12-21T13:57:18.170206Z  INFO noplayout_core::children: hello kind="output process" pid=33977 hello=Output(OutputHello { proto: 6, version: "0.0.1", pid: 33977, token: "<redacted>", epoch: Epoch { mono_ns: 1008993473482583, utc_100ns: 17978614381699250 } })
+2026-12-21T13:57:18.170329Z  INFO noplayout_core::outputs: output configured ndi=Some(("NOPLAYOUT D064 Web Image", FillAlpha, Unshaped))
+2026-12-21T13:57:18.170344Z  INFO noplayout_core::monitor: monitor source connected channel="1" source=Program
+2026-12-21T13:57:18.170506Z  INFO noplayout_core::children: timing profile: rt=tc-pacer (default) pin=1 (default) kind="renderer"
+2026-12-21T13:57:18.171117Z  INFO noplayout_core::children: launched kind="renderer" pid=33978 exe=<kit>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+2026-12-21T13:57:20.554907Z  INFO noplayout_core::monitor: monitor source connected channel="1" source=Preview
+2026-12-21T13:57:20.555132Z  INFO noplayout_core::children: hello kind="renderer" pid=33978 hello=Renderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 33978, token: "<redacted>" })
+2026-12-21T13:57:20.558460Z  INFO noplayout_core::program: begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+2026-12-21T13:57:20.559841Z  INFO noplayout_core::supervisor: program page configured slot="a" active=true inc=1 ring=npf9fc335cf3-1-1
+2026-12-21T13:57:20.561522Z  INFO noplayout_core::supervisor: starting the standby renderer slot="b"
+2026-12-21T13:57:20.564275Z  INFO noplayout_core::children: timing profile: rt=tc-pacer (default) pin=1 (default) kind="renderer"
+2026-12-21T13:57:20.565434Z  INFO noplayout_core::children: launched kind="renderer" pid=33989 exe=<kit>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+2026-12-21T13:57:20.705680Z  WARN noplayout_core::http::rebind: HTTP access token missing or wrong source=<address>
+2026-12-21T13:57:20.771155Z  INFO noplayout_core::monitor: monitor source connected channel="1" source=Preview
+2026-12-21T13:57:20.771924Z  INFO noplayout_core::children: hello kind="renderer" pid=33989 hello=Renderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 33989, token: "<redacted>" })
+2026-12-21T13:57:20.776514Z  INFO noplayout_core::program: begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+2026-12-21T13:57:20.776542Z  INFO noplayout_core::supervisor: program page configured slot="b" active=false inc=2 ring=npf9fc335cf3-1-2
+2026-12-21T13:57:20.777992Z  INFO noplayout_core::supervisor: NDI runtime r=Found { version: "NDI SDK APPLE 12:49:17 Apr 13 2026 <address>" }
+2026-12-21T13:57:20.780483Z  INFO noplayout_core::supervisor: renderer event role="active" other=PageLoaded { http_status: 200 }
+2026-12-21T13:57:20.800336Z  INFO noplayout_engine: settings startup complete loaded_from=Settings rejected=0 newer_version_held=false
+2026-12-21T13:57:20.899744Z  INFO noplayout_core::supervisor: renderer event role="standby" other=PageLoaded { http_status: 200 }
+2026-12-21T13:57:20.952587Z  INFO noplayout_core::http::api_v1: import started
+2026-12-21T13:57:20.966989Z  INFO noplayout_core::http::api_v1: import finished name=Basketball – Sponsor Bug id="01a298e4-7dc2-7766-b2a0-4e0d85bb9af3" bytes=611328 ms=14
+2026-12-21T13:59:34.207782Z  INFO noplayout_core::media::fetch: web image fetch failed url=<web-address> hops=0 category=timeout
+2026-12-21T13:59:34.207832Z  INFO noplayout_core::playout::actor::media_runtime: web image fetch failed url=<web-address> category=timeout status=None hops=0
+2026-12-21T13:59:40.031125Z ERROR noplayout_core::supervisor: K3a: the active program page has not beaten for 500ms inc=1
+2026-12-21T13:59:40.031157Z  WARN noplayout_core::supervisor: warm promotion kind=K3a failed_inc=1 new_inc=2
+2026-12-21T13:59:40.031169Z  INFO noplayout_core::supervisor: starting the standby renderer slot="a"
+2026-12-21T13:59:40.031190Z  WARN noplayout_core::health: health event event=Main renderer restarted (no heartbeat); graphics restored
+2026-12-21T13:59:40.031223Z  WARN noplayout_core::children: killing (no grace) kind="renderer"
+2026-12-21T13:59:40.031335Z  INFO noplayout_core::supervisor: renderer event role="active" other=PreviewClosed
+2026-12-21T13:59:40.032181Z  INFO noplayout_core::children: timing profile: rt=tc-pacer (default) pin=1 (default) kind="renderer"
+2026-12-21T13:59:40.034694Z  INFO noplayout_core::children: launched kind="renderer" pid=36362 exe=<kit>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+2026-12-21T13:59:40.038912Z  INFO noplayout_core::monitor: monitor source disconnected: control socket I/O: early eof channel="1" source=Preview
+2026-12-21T13:59:40.039542Z  WARN noplayout_core::children: control socket closed kind="renderer"
+2026-12-21T13:59:40.040071Z ERROR noplayout_core::children: the renderer exited unexpectedly (signal: 9 (SIGKILL)) kind="renderer"
+2026-12-21T13:59:40.172242Z  INFO noplayout_core::monitor: monitor source connected channel="1" source=Preview
+2026-12-21T13:59:40.172344Z  INFO noplayout_core::children: hello kind="renderer" pid=36362 hello=Renderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 36362, token: "<redacted>" })
+2026-12-21T13:59:40.176555Z  INFO noplayout_core::program: begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+2026-12-21T13:59:40.176588Z  INFO noplayout_core::supervisor: program page configured slot="a" active=false inc=3 ring=npf9fc335cf3-1-3
+2026-12-21T13:59:40.176692Z  INFO noplayout_core::supervisor: standby renderer up; rebuilding inc=3 slot="a"
+2026-12-21T13:59:40.366478Z  INFO noplayout_core::supervisor: renderer event role="standby" other=PageLoaded { http_status: 200 }
+2026-12-21T13:59:40.893291Z  WARN noplayout_core::children: killing (no grace) kind="renderer"
+2026-12-21T13:59:40.903244Z  INFO noplayout_core::monitor: monitor source disconnected: control socket I/O: early eof channel="1" source=Preview
+2026-12-21T13:59:40.903867Z  WARN noplayout_core::children: control socket closed kind="renderer"
+2026-12-21T13:59:40.903882Z ERROR noplayout_core::children: the renderer exited unexpectedly (signal: 9 (SIGKILL)) kind="renderer"
+2026-12-21T13:59:40.903910Z  WARN noplayout_core::supervisor: warm promotion kind=K1 failed_inc=2 new_inc=3
+2026-12-21T13:59:40.903925Z  INFO noplayout_core::supervisor: starting the standby renderer slot="b"
+2026-12-21T13:59:40.903971Z  WARN noplayout_core::health: health event event=Main renderer restarted (the renderer process exited); graphics restored
+2026-12-21T13:59:40.904365Z  INFO noplayout_core::children: timing profile: rt=tc-pacer (default) pin=1 (default) kind="renderer"
+2026-12-21T13:59:40.904689Z  INFO noplayout_core::supervisor: renderer event role="active" other=PreviewClosed
+2026-12-21T13:59:40.905955Z  INFO noplayout_core::children: launched kind="renderer" pid=36391 exe=<kit>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+2026-12-21T13:59:41.035882Z  INFO noplayout_core::monitor: monitor source connected channel="1" source=Preview
+2026-12-21T13:59:41.036131Z  INFO noplayout_core::children: hello kind="renderer" pid=36391 hello=Renderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 36391, token: "<redacted>" })
+2026-12-21T13:59:41.041982Z  INFO noplayout_core::program: begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+2026-12-21T13:59:41.042002Z  INFO noplayout_core::supervisor: program page configured slot="b" active=false inc=4 ring=npf9fc335cf3-1-4
+2026-12-21T13:59:41.042020Z  INFO noplayout_core::supervisor: standby renderer up; rebuilding inc=4 slot="b"
+2026-12-21T13:59:41.166529Z  INFO noplayout_core::supervisor: renderer event role="standby" other=PageLoaded { http_status: 200 }
+2026-12-21T13:59:42.158444Z  INFO noplayout_core::http: shutdown requested over the API peer=<address>
+2026-12-21T13:59:42.158471Z  INFO noplayout_engine: stopping: API request
+2026-12-21T13:59:42.176528Z  INFO noplayout_core::monitor: monitor source disconnected: control socket I/O: early eof channel="1" source=Preview
+2026-12-21T13:59:42.176563Z  INFO noplayout_core::monitor: monitor source disconnected: control socket I/O: early eof channel="1" source=Program
+2026-12-21T13:59:42.176595Z  WARN noplayout_core::children: control socket closed kind="output process"
+2026-12-21T13:59:42.177094Z ERROR noplayout_core::children: the output process exited unexpectedly (signal: 15 (SIGTERM)) kind="output process"
+2026-12-21T13:59:42.177738Z ERROR noplayout_core::children: the renderer exited unexpectedly (exit status: 0) kind="renderer"
+2026-12-21T13:59:42.198532Z  INFO noplayout_core::monitor: monitor source disconnected: control socket I/O: early eof channel="1" source=Preview
+2026-12-21T13:59:42.199350Z  INFO noplayout_core::children: exited kind="renderer" status=exit status: 0
+2026-12-21T13:59:42.199427Z  INFO noplayout_core::supervisor: renderer stopped slot="a" status=exit status: 0
+2026-12-21T13:59:42.200998Z  WARN noplayout_core::supervisor: renderer: the renderer had already stopped slot="b"
+2026-12-21T13:59:42.201011Z  WARN noplayout_core::supervisor: output: the output process had already stopped
+2026-12-21T13:59:44.203139Z  WARN noplayout_engine: the on-air journal writer did not finish within 2 s
+2026-12-21T13:59:44.203928Z  INFO noplayout_engine: engine stopped
