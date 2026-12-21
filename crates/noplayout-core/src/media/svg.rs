@@ -144,6 +144,14 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                         root = Some((0, u32::MAX));
                     }
                 }
+                // Inlined as HTML, a `style` child of `desc` or `title` is raw text: its
+                // comments, instructions, entities and child tags are all CSS there. Check
+                // that raw text as well, for every `style` tag, whatever the context.
+                if opening && start.name().as_ref().eq_ignore_ascii_case("style") {
+                    let from = usize::try_from(reader.buffer_position())
+                        .map_err(|_| SvgReject::Unsafe("parse error"))?;
+                    check_css(html_style_text(&text[from..]))?;
+                }
             }
             Event::Eof => {
                 if depth != 0 {
@@ -501,6 +509,28 @@ fn check_css_form(mut css: String) -> Result<(), SvgReject> {
         rest = &rest[end + 1..];
     }
     Ok(())
+}
+
+/// The text an HTML parser reads as CSS after a `style` start tag: everything up to the
+/// first `</style` followed by whitespace, `/` or `>` (any case), or to the end.
+fn html_style_text(rest: &str) -> &str {
+    let mut from = 0;
+    while let Some(found) = rest[from..].find("</") {
+        let at = from + found;
+        let name = &rest.as_bytes()[at + 2..];
+        if name
+            .get(..5)
+            .is_some_and(|n| n.eq_ignore_ascii_case(b"style"))
+            && matches!(
+                name.get(5),
+                Some(b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>')
+            )
+        {
+            return &rest[..at];
+        }
+        from = at + 2;
+    }
+    rest
 }
 
 fn predefined_entity(name: &str) -> bool {
@@ -883,6 +913,99 @@ mod tests {
             ),
             Ok((10, 10))
         );
+    }
+
+    /// R8-N1: inlined as HTML, a `style` child of `desc` or `title` is an HTML `style`,
+    /// raw text up to `</style>`, so an XML comment, processing instruction, entity or
+    /// child tag inside it is literal CSS there. Chrome 156 fetched the comment and PI
+    /// vectors from a loopback test server; quick-xml hands none of that text to CSS.
+    #[test]
+    fn comments_inside_style_are_checked_as_html_css() {
+        for (body, reason) in [
+            (
+                r#"<desc><style><!-- @import "https://example.invalid/x.css"; --></style></desc>"#,
+                "CSS import",
+            ),
+            (
+                "<desc><style><!-- body{background:url(https://example.invalid/x.png)} --></style></desc>",
+                "external CSS url",
+            ),
+            (
+                "<title><style><!-- @import url(https://example.invalid/x.css); --></style></title>",
+                "CSS import",
+            ),
+            // Inert in HTML (an SVG `style` holding a comment node), refused anyway: the
+            // rule does not track HTML's insertion context.
+            (
+                "<style><!-- body{background:url(https://example.invalid/x.png)} --></style>",
+                "external CSS url",
+            ),
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe(reason)),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn instructions_inside_style_are_checked_as_html_css() {
+        for (body, reason) in [
+            (
+                "<desc><style><?x {} body{background:url(https://example.invalid/x.png)} ?></style></desc>",
+                "external CSS url",
+            ),
+            (
+                r#"<desc><style><?x @import "https://example.invalid/x.css"; ?></style></desc>"#,
+                "CSS import",
+            ),
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe(reason)),
+                "{body}"
+            );
+        }
+    }
+
+    /// The same raw text also carries child tags and their attribute values (a newline
+    /// ends a CSS string, so the rest of the value is CSS rules) and undecoded entities,
+    /// and every `style` start tag opens raw text again after an earlier `</style>`.
+    #[test]
+    fn style_raw_text_is_checked_from_every_style_start_tag() {
+        for (body, reason) in [
+            (
+                "<desc><style><g id=\"a\n{} body{background:url(https://example.invalid/x.png)}\"/></style></desc>",
+                "external CSS url",
+            ),
+            (
+                r#"<desc><style><style></style><style><!-- @import "https://example.invalid/x.css"; --></style></style></desc>"#,
+                "CSS import",
+            ),
+            (
+                "<desc><style>rect{fill:url(&#35;a)}</style></desc>",
+                "external CSS url",
+            ),
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe(reason)),
+                "{body}"
+            );
+        }
+        assert_eq!(html_style_text("a</stylex>b</STYLE\t>c"), "a</stylex>b");
+        assert_eq!(html_style_text("a</style"), "a</style");
+        for body in [
+            "<style>/* a > b */ rect{fill:red}</style><rect/>",
+            "<style><![CDATA[ g > rect {fill:#1d428a} ]]></style>",
+            "<style>g &gt; rect{fill:url(#a)}</style>",
+            "<desc><style>rect{fill:red}</style></desc>",
+            "<desc><style></style>plain text</desc>",
+            "<desc><style/></desc>",
+        ] {
+            assert_eq!(check(wrap(body).as_bytes()), Ok((10, 10)), "{body}");
+        }
     }
 
     #[test]
