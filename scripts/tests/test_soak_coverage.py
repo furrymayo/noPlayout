@@ -84,20 +84,20 @@ class CoverageVerdictTests(unittest.TestCase):
         self.assertEqual(result['verdict'], 'needs review')
 
     def test_missing_tail_with_full_count_never_passes(self):
-        # Boundary regression: a receiver whose capture ended ~60 s before the
+        # Boundary regression: a receiver whose capture ended ~66 s before the
         # schedule end, while still reporting the full judged count (a denser
         # early stretch keeps the count at the requested number), must not
         # qualify. The product's timecode step check is a separate bar; this
         # pins the driver's window rule.
         seconds = 7200
         requested = math.ceil(seconds * RATE_NUM / RATE_DEN)
-        dense = 7194  # frames at twice the declared rate; tail lands ~60 s early
+        dense = 7913  # frames at twice the declared rate; tail lands ~66 s early
         tail = requested - dense
         arrivals = [(i * PERIOD_US_NUM) // (2 * RATE_NUM) for i in range(1, dense + 1)]
         base = arrivals[-1]
         arrivals += [base + (j * PERIOD_US_NUM) // RATE_NUM for j in range(1, tail + 1)]
         self.assertEqual(len(arrivals), requested)
-        self.assertTrue(7_139_000_000 < arrivals[-1] < 7_141_000_000, arrivals[-1])
+        self.assertTrue(7_133_000_000 < arrivals[-1] < 7_135_000_000, arrivals[-1])
         end_ns = seconds * 1_000_000_000  # window closes at the schedule end
         cov, result = judge_from_coverage(arrivals, 0, end_ns, seconds)
         self.assertFalse(cov['ok'])
@@ -188,9 +188,10 @@ class ReadyGateTests(unittest.TestCase):
                                      'a': 123, 'b': 456, 'probe': None, 'alphaN': 9}))
         text = '\n'.join(lines) + '\n'
         if trailing_partial:
-            text = text[:-1] + json.dumps({'plane': 'fill', 'arrivalNs': 99999,
-                                           'tc': 0, 'a': 7, 'b': None, 'probe': None,
-                                           'alphaN': None})  # no newline: mid-write
+            # The in-flight line sits on its own line, without its newline yet.
+            text += json.dumps({'plane': 'fill', 'arrivalNs': 99999,
+                                'tc': 0, 'a': 7, 'b': None, 'probe': None,
+                                'alphaN': None})
         path.write_text(text)
 
     def run_gate(self, stream, code=None, limit=None):
@@ -250,9 +251,9 @@ class ReadyGateTests(unittest.TestCase):
                  patch.object(runner.time, 'sleep', on_sleep):
                 waited = runner.wait_receiver_ready(self.Rx(), stream, threading.Event())
         # First poll must not count the partial line; the retry after the line
-        # completes reports ready.
-        self.assertGreaterEqual(calls['sleeps'], 1)
-        self.assertGreaterEqual(waited, 0.1)
+        # completes reports ready exactly one poll cycle later.
+        self.assertEqual(calls['sleeps'], 1)
+        self.assertEqual(waited, 0.05)
 
 
 if __name__ == '__main__':

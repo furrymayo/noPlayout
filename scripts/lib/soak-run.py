@@ -20,6 +20,26 @@ import soak
 
 BUG = '019b0000-0000-7000-8000-00000000000a'
 
+# The declared 1080p59.94 judge rate (PLAN 5.5 Mode A row) and the receiver's
+# declared timeouts; the same values are passed to the oracle's CLI, so the
+# harness and the receiver cannot drift apart.
+RATE_NUM, RATE_DEN = 60000, 1001
+WARMUP_FRAMES = 120
+FIND_TIMEOUT = 30
+LEAD_IN_TIMEOUT = 90
+FRAME_TIMEOUT = 30
+# Outer bound for the pre-epoch ready wait. The receiver's own find/lead-in/
+# frame watchdogs fire first and end the process; the 60 s margin covers
+# process start and stream setup.
+READY_LIMIT = FIND_TIMEOUT + LEAD_IN_TIMEOUT + FRAME_TIMEOUT + 60
+# Coverage alignment margin: ten frame periods (~167 ms at 60000/1001) absorbs
+# the ready poll and the drive-loop tick plus one frame period, so an aligned
+# receiver covers the scripted interval's edges. It is a harness margin, not a
+# PLAN threshold, and cannot hide a meaningfully uncovered edge (60 s is 359x
+# the margin).
+COVERAGE_SLACK_FRAMES = 10
+COVERAGE_SLACK_US = COVERAGE_SLACK_FRAMES * 1_000_000 * RATE_DEN // RATE_NUM
+
 
 def preflight(out):
     common.kit.check_paths(common.ROOT)
@@ -124,6 +144,15 @@ def stop_receiver(child, errors):
 
 
 def coverage(path, start_ns, end_ns, requested):
+    """Judge whether the receiver covered the scripted interval [start_ns, end_ns].
+
+    The window closes at the schedule's end: extra frames the receiver still
+    writes after it (within the bounded grace) are neutral, and they cannot
+    replace a missing beginning. A first judged arrival later than the epoch
+    plus the bounded margin (an unobserved prefix) or a last judged arrival
+    earlier than the schedule end minus the margin (an unobserved tail) is
+    never ok.
+    """
     first = last = None
     count = 0
     with path.open() as stream:
@@ -135,10 +164,56 @@ def coverage(path, start_ns, end_ns, requested):
                 first = arrival
             last = arrival
             count += 1
-    return {'ok': bool(first is not None and start_ns // 1000 <= first <= last <= end_ns // 1000
-                       and count >= math.ceil(requested * 60000 / 1001)),
+    start_us, end_us = start_ns // 1000, end_ns // 1000
+    return {'ok': bool(first is not None
+                       and first <= start_us + COVERAGE_SLACK_US
+                       and last >= end_us - COVERAGE_SLACK_US
+                       and count >= math.ceil(requested * RATE_NUM / RATE_DEN)),
             'frames': count, 'firstArrivalUs': first, 'lastArrivalUs': last,
-            'sampleStartUs': start_ns // 1000, 'sampleEndUs': end_ns // 1000}
+            'scheduleStartUs': start_us, 'scheduleEndUs': end_us,
+            'slackUs': COVERAGE_SLACK_US}
+
+
+def wait_receiver_ready(rx, stream_path, interrupted):
+    """Block, before the schedule's epoch, until the receiver has consumed its
+    declared warm-up: WARMUP_FRAMES readable FILL arrivals on its `--stream`
+    log. Lead-in frames carry no readable patch (`a` null) and are not
+    counted. The receiver's own find/lead-in/frame watchdogs bound the wait
+    from below and end the process; READY_LIMIT is the outer bound.
+    """
+    began = time.monotonic()
+    offset = 0
+    readable = 0
+    while True:
+        if interrupted.is_set():
+            raise common.Failure('Interrupted while aligning the receiver; partial evidence retained')
+        code = rx.poll()
+        if code is not None:
+            raise common.Failure('Receiver exited before schedule finished (exit %d)' % code)
+        try:
+            with stream_path.open('rb') as stream:
+                stream.seek(offset)
+                data = stream.read()
+        except FileNotFoundError:
+            data = b''
+        if data:
+            if data.endswith(b'\n'):
+                complete = data
+            else:  # retry the in-flight final line on the next poll
+                cut = data.rfind(b'\n')
+                complete = data[:cut + 1]
+            for line in complete.splitlines():
+                if not line.strip():
+                    continue
+                event = json.loads(line)
+                if event.get('plane') == 'fill' and event.get('a') is not None:
+                    readable += 1
+            offset += len(complete)
+        if readable >= WARMUP_FRAMES:
+            return time.monotonic() - began
+        if time.monotonic() - began > READY_LIMIT:
+            raise common.Failure('Receiver did not reach its declared warm-up within the bounded ready window')
+        time.sleep(0.05)
 
 
 def run(args):
@@ -182,25 +257,42 @@ def run(args):
             api, engine_pid = common.kit.discover(common.driver, engine.data, app)
         metadata.update(prepare(api, args.clock_drive))
         metadata['app'] = not args.engine_only
+        if not args.sampling_only:
+            # The receiver is launched before the measured schedule: its
+            # discovery, lead-in and declared warm-up may not consume part of
+            # the scripted interval. The epoch starts once the warm-up is
+            # consumed, so the first judged frame covers the interval's start.
+            health = api.call('GET', '/api/v1/health')
+            source = next(c for c in health['channels'] if c['id'] == '1')['ndi']['senders'][0]['name']
+            rx_report, rx_log = (raw / 'oracle.json').open('w'), (raw / 'receiver.log').open('w')
+            rx_stream = raw / 'receiver-stream.jsonl'
+            rx = subprocess.Popen([str(common.ROOT / 'bin/noplayout-oracle'),
+                'receive', '--name', source, '--layout', 'fill-alpha', '--mode', 'A',
+                '--rate', '%d/%d' % (RATE_NUM, RATE_DEN), '--size', '1920x1080',
+                '--frames', str(math.ceil(seconds * RATE_NUM / RATE_DEN)),
+                '--warmup', str(WARMUP_FRAMES),
+                '--find-timeout', str(FIND_TIMEOUT),
+                '--lead-in-timeout', str(LEAD_IN_TIMEOUT),
+                '--frame-timeout', str(FRAME_TIMEOUT), '--stream', str(rx_stream)],
+                env=oracle_environment(out / 'frames.csv'), stdout=rx_report, stderr=rx_log,
+                start_new_session=True)
+            metadata['receiverReadyWaitSeconds'] = round(wait_receiver_ready(rx, rx_stream, interrupted), 3)
+            # Retain the ready prefix as alignment evidence; the raw stream is
+            # discarded with the temporary profile.
+            with rx_stream.open('rb') as stream:
+                ready_events = [json.loads(line) for line in stream.read().splitlines() if line.strip()][:400]
+            evidence.save('receiver-ready.jsonl',
+                          {'note': 'receiver --stream prefix through the ready gate; raw stream discarded',
+                           'readableFillsRequired': WARMUP_FRAMES, 'events': ready_events})
         start_ns = common.driver.watch_clock_ns()
         start = time.monotonic()
         sampling_api = common.driver.Api(api.port, api.token)
         sampler = threading.Thread(target=sample_loop, args=(sampling_api, engine_pid,
             None if args.engine_only else app.pid, start, sampler_stop, evidence, samples, errors))
         sampler.start()
-        if not args.sampling_only:
-            health = api.call('GET', '/api/v1/health')
-            source = next(c for c in health['channels'] if c['id'] == '1')['ndi']['senders'][0]['name']
-            rx_report, rx_log = (raw / 'oracle.json').open('w'), (raw / 'receiver.log').open('w')
-            rx = subprocess.Popen([str(common.ROOT / 'bin/noplayout-oracle'),
-                'receive', '--name', source, '--layout', 'fill-alpha', '--mode', 'A',
-                '--rate', '60000/1001', '--size', '1920x1080',
-                '--frames', str(math.ceil(seconds * 60000 / 1001)), '--warmup', '120',
-                '--find-timeout', '30', '--lead-in-timeout', '90', '--frame-timeout', '30'],
-                env=oracle_environment(out / 'frames.csv'), stdout=rx_report, stderr=rx_log,
-                start_new_session=True)
         with (out / 'drive-events.jsonl').open('w') as events:
             index, next_disk = 0, 0
+            end_ns = None
             while not interrupted.is_set():
                 elapsed = time.monotonic() - start
                 if errors:
@@ -222,6 +314,11 @@ def run(args):
                         errors.append('clock schedule delayed >2 seconds')
                     index += 1
                 if elapsed >= seconds:
+                    if end_ns is None:
+                        # Close the judged window at the schedule's end. Frames the
+                        # receiver still writes during the bounded grace are extra;
+                        # they cannot extend the interval being judged.
+                        end_ns = common.driver.watch_clock_ns()
                     if rx is None or rx.poll() is not None:
                         complete = True
                         break
@@ -241,7 +338,9 @@ def run(args):
                 errors.append('receiver report unreadable')
             evidence.save('oracle.json', oracle or {'unavailable': True})
             try:
-                cov = coverage(out / 'frames.csv', start_ns, common.driver.watch_clock_ns(), seconds)
+                cov = coverage(out / 'frames.csv', start_ns,
+                               end_ns if end_ns is not None else common.driver.watch_clock_ns(),
+                               seconds)
                 evidence.save('oracle-coverage.json', cov)
                 if not cov['ok']:
                     errors.append('oracle coverage gap')
