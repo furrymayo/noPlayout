@@ -45,7 +45,14 @@ pub(super) struct Virtual {
     epoch: u64,
     /// The pacer's injection-8 slot ([`pacer::Pacer::block_k`]), for [`HoldBlocked`].
     block_k: OnceLock<Arc<AtomicU64>>,
+    /// Each dump sink's unwritten jobs ([`DumpSink::pending_jobs`]): each slot waits for 0.
+    dumps: Mutex<Vec<(Plane, Arc<AtomicU64>)>>,
 }
+
+/// How long a slot waits for the lanes and dump writers before giving up on them: generous, as
+/// a hosted runner's disk can hold a file create past 1 s, and the writer-stall test pauses
+/// [`crate::sink::WRITER_STALL_FILL_WAIT`] plus its stall; only a hung sink should reach this.
+const SINK_WAIT: Duration = Duration::from_secs(20);
 
 /// How many slots past its own the blocked submit is held ([`HoldBlocked`]).
 pub(super) const BLOCK_HOLD_SLOTS: u64 = 4;
@@ -119,7 +126,14 @@ impl Virtual {
             pace: real_pace.then(|| (epoch, Instant::now())),
             epoch,
             block_k: OnceLock::new(),
+            dumps: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Have each slot wait for `plane`'s dump writer to finish every job queued so far
+    /// ([`DumpSink::pending_jobs`]).
+    pub(super) fn drain_dump(&self, plane: Plane, pending: Arc<AtomicU64>) {
+        self.dumps.lock().unwrap().push((plane, pending));
     }
 
     /// The lanes whose sinks each slot waits for (set once the pacer and its lanes exist), and
@@ -161,22 +175,45 @@ impl pacer::Clock for Virtual {
         *self.now.lock().unwrap()
     }
     fn wait_until(&self, t: u64) -> u64 {
-        // Let the sinks finish the previous slot; a lane in `submit` for 100 ms is the one
-        // injection 8 blocks, and is left alone.
+        // Let the sinks finish the previous slot: every lane's `submit` has returned (a lane in
+        // `submit` for 100 ms is the one injection 8 blocks, and is left alone), then every
+        // dump writer has written every job queued so far. Without the second, the virtual
+        // pacer outruns the disk: the dump queue fills and one slow file create blocks the
+        // next `submit` of both planes, read as a `SenderStall` (t_1b194f86, t_b2316526).
+        // The writer drains on its own thread, so a held injection-8 submit is not waited on
+        // here and its plane's writer still empties.
         if let Some(lanes) = self.lanes.get() {
-            // Generous: a hosted runner's disk can hold a DumpSink past 1 s (a real dropped
-            // slot then); only a hung sink should reach this.
-            let until = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < until
-                && !lanes.iter().all(|(plane, l)| {
+            let until = Instant::now() + SINK_WAIT;
+            loop {
+                let submitted = lanes.iter().all(|(plane, l)| {
                     let since = l.in_flight_since.load(Ordering::Acquire);
                     l.is_idle()
                         || (self.block == Some(*plane)
                             && since != 0
                             && clock::mono_ns() - since > 100_000_000
                             && *self.blocked_submit.lock().unwrap().get_or_insert(since) == since)
-                })
-            {
+                });
+                // After the lanes: a returned `submit` has already counted its job.
+                let behind = self.dumps.lock().unwrap().iter().find_map(|(plane, n)| {
+                    let n = n.load(Ordering::Acquire);
+                    (n != 0).then_some((*plane, n))
+                });
+                if submitted && behind.is_none() {
+                    break;
+                }
+                if Instant::now() >= until {
+                    // A lane still in `submit` is a real dropped slot then; a writer that has
+                    // not written a queued file in this long is hung.
+                    if let Some((plane, n)) = behind {
+                        panic!(
+                            "virtual clock: the {} dump writer still has {n} unwritten job(s) \
+                             after {} s",
+                            plane.label(),
+                            SINK_WAIT.as_secs()
+                        );
+                    }
+                    break;
+                }
                 std::thread::sleep(Duration::from_micros(200));
             }
         }
@@ -223,6 +260,21 @@ struct Run {
 }
 
 fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
+    dump_run_with(tag, fault, freeze_at, None)
+}
+
+/// A one-time writer stall on both planes' dump sinks: `(file, stall)` as in
+/// [`DumpSink::create_stalling`].
+type WriterStall = Option<(u64, Duration)>;
+
+/// [`dump_run`] whose dump writers, both planes, stall once (`writer_stall`). Asserts the
+/// stall landed on both before returning.
+fn dump_run_with(
+    tag: &str,
+    fault: Option<Fault>,
+    freeze_at: Option<u64>,
+    writer_stall: WriterStall,
+) -> Run {
     let ring = format!("npt{tag}{:x}", std::process::id());
     let dir = std::env::temp_dir().join(format!("np-oracle-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -232,8 +284,15 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
     let sinks: Vec<(Plane, Box<dyn FrameSink>)> = [Plane::Fill, Plane::Key]
         .into_iter()
         .map(|p| {
-            let s: Box<dyn FrameSink> = Box::new(DumpSink::create(&dir, p, crops.clone()).unwrap());
-            (p, virt.wrap(p, s))
+            let s = match writer_stall {
+                None => DumpSink::create(&dir, p, crops.clone()),
+                Some((file, stall)) => {
+                    DumpSink::create_stalling(&dir, p, crops.clone(), file, stall)
+                }
+            }
+            .unwrap();
+            virt.drain_dump(p, s.pending_jobs());
+            (p, virt.wrap(p, Box::new(s)))
         })
         .collect();
     let frames = 300;
@@ -271,6 +330,16 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
     let stats = p.stats.snapshot(&p.counters);
     events.extend(rx.try_iter());
     let _ = noplayout_frames::shm::unlink(&ring);
+    if writer_stall.is_some() {
+        // First, that the injection landed: each plane's writer took its stall.
+        for p in [Plane::Fill, Plane::Key] {
+            assert!(
+                DumpSink::take_writer_stall(&dir, p),
+                "{tag}: the {} writer stall did not land",
+                p.label()
+            );
+        }
+    }
     let (obs, key_tcs) = noplayout_oracle::dump::read(&dir).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let spec = Spec {
@@ -301,9 +370,20 @@ const HOST_ATTEMPTS: usize = 3;
 /// really stalls a quiet plane does so every time and still fails (ADR 0066 §7). Each re-run
 /// is printed.
 fn dump_run_quiet(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>, quiet: &[&str]) -> Run {
+    dump_run_quiet_with(tag, fault, freeze_at, None, quiet)
+}
+
+/// [`dump_run_quiet`] with a one-time writer stall on both planes (see [`dump_run_with`]).
+fn dump_run_quiet_with(
+    tag: &str,
+    fault: Option<Fault>,
+    freeze_at: Option<u64>,
+    writer_stall: WriterStall,
+    quiet: &[&str],
+) -> Run {
     let mut attempt = 1;
     loop {
-        let run = dump_run(tag, fault, freeze_at);
+        let run = dump_run_with(tag, fault, freeze_at, writer_stall);
         let s = stalls(&run.events);
         if attempt == HOST_ATTEMPTS || !s.iter().any(|p| quiet.contains(p)) {
             return run;
@@ -353,6 +433,53 @@ fn clean_dump_passes_the_mode_a_row() {
     assert!(r.pass, "{r:?}");
     assert_eq!(r.frames, 295);
     // The output's own counters agree with the oracle: no skipped slot, no half-sent pair.
+    assert_eq!(
+        (stats.slots_skipped, stats.pair_partial),
+        (0, 0),
+        "{stats:?}"
+    );
+    assert_eq!(stats.slots, 300, "{stats:?}");
+    assert!(stalls(&events).is_empty(), "{events:?}");
+}
+
+/// The clean row with both planes' dump writers pausing 600 ms on one file mid-run while the
+/// dump queue is full, as a Windows runner's file system does (t_1b194f86: both planes
+/// `SenderStall` 254–286 ms on all three attempts). The dump queue is there to absorb a slow
+/// disk (ADR 0070 §4), so the clean expectation holds unchanged: the row passes and neither
+/// plane reports a stall.
+///
+/// The pause waits for the queue to fill ([`DumpSink::create_stalling`]): on Windows CI the
+/// writer trails the debug-build pacer and the queue is already full, but where it keeps up
+/// (macOS here) the queue would first soak up 0.2–0.5 s of a fixed pause, more on a loaded
+/// host (a fixed 1.5 s pause passed 2 of 7 runs at load 30), and the repro would depend on
+/// the host's speed.
+///
+/// The fix is the harness's: the `Virtual` clock waits for both dump writers to finish every
+/// queued file before the next slot (t_b2316526), as a real-time pacer gives the writer a
+/// whole period per slot. The queue then never fills, so the pause starts after
+/// [`crate::sink::WRITER_STALL_FILL_WAIT`] and delays the virtual clock, not a `submit`.
+///
+/// What this row does and does not cover: the dump oracle runs check pixels, timecode and the
+/// sender-fault detectors on a logical clock that waits for the writer, so they no longer say
+/// anything about DumpSink's throughput or its queue absorbing a slow disk in real time; this
+/// row passing is not evidence that the 16-slot queue absorbs a 600 ms pause. That backpressure
+/// stays the product's (ADR 0070 §4) and is outside these rows (t_bc254e09 review R3).
+#[test]
+fn clean_dump_absorbs_a_one_file_writer_stall_on_both_planes() {
+    let Run {
+        report: r,
+        events,
+        stats,
+        ..
+    } = dump_run_quiet_with(
+        "wstall",
+        None,
+        None,
+        Some((100, Duration::from_millis(600))),
+        &["fill", "key"],
+    );
+    assert!(r.pass, "{r:?}");
+    assert_eq!(r.frames, 295);
     assert_eq!(
         (stats.slots_skipped, stats.pair_partial),
         (0, 0),

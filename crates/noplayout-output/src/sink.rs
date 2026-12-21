@@ -188,6 +188,11 @@ pub struct Lane {
     /// last). Tests only: the oracle self-test bounds the monitor's `SenderStall` reports by it.
     #[cfg(test)]
     pub slow_submits: AtomicU64,
+    /// Tests only: set under the queue lock when `take` hands the thread a snapshot, cleared
+    /// once its `submit` has returned, so [`Lane::is_idle`] has no gap between the dequeue and
+    /// `in_flight_since` (t_bc254e09 review R1).
+    #[cfg(test)]
+    in_hand: std::sync::atomic::AtomicBool,
     pub k5: Mutex<K5State>,
     /// Snapshots this lane displaced from its own queue (newest wins) — the per-lane share of
     /// `Counters::submit_blocked`. The sender thread reads it across each `submit` to log a
@@ -261,11 +266,15 @@ impl Lane {
         self.cv.notify_one();
     }
 
-    /// Nothing queued and nothing in `submit` (tests pace a virtual clock on it).
+    /// Nothing queued, nothing taken and not yet submitted, and nothing in `submit` (tests pace
+    /// a virtual clock on it): no queued or taken snapshot is still waiting for its `submit` to
+    /// return (a snapshot displaced from the queue is never submitted).
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         let q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
-        q.next.is_none() && self.in_flight_since.load(Ordering::Acquire) == 0
+        q.next.is_none()
+            && !self.in_hand.load(Ordering::Acquire)
+            && self.in_flight_since.load(Ordering::Acquire) == 0
     }
 
     pub fn stop(&self) {
@@ -280,6 +289,8 @@ impl Lane {
         let deadline = std::time::Instant::now() + idle;
         loop {
             if let Some(s) = q.next.take() {
+                #[cfg(test)]
+                self.in_hand.store(true, Ordering::Release);
                 return Take::Snap(s);
             }
             if q.stop {
@@ -355,6 +366,8 @@ impl Lane {
                 }
                 let r = sink.submit(plane, &snap);
                 lane.in_flight_since.store(0, Ordering::Release);
+                #[cfg(test)]
+                lane.in_hand.store(false, Ordering::Release);
                 let now = noplayout_frames::clock::mono_ns();
                 idle_from = now;
                 let took = now.saturating_sub(since);
@@ -454,6 +467,12 @@ pub fn parse_crop(s: &str) -> Result<[u32; 4], String> {
 pub struct DumpSink {
     tx: Option<std::sync::mpsc::SyncSender<DumpJob>>,
     writer: Option<std::thread::JoinHandle<io::Result<()>>>,
+    /// Tests only: the one-time writer pause, if any ([`DumpSink::create_stalling`]).
+    #[cfg(test)]
+    stall: Option<Arc<WriterStall>>,
+    /// Tests only: jobs queued and not yet written ([`DumpSink::pending_jobs`]).
+    #[cfg(test)]
+    pending: Arc<AtomicU64>,
 }
 
 /// Slots a dump may run behind its sender before `submit` blocks.
@@ -469,6 +488,31 @@ struct DumpJob {
     width: u32,
     height: u32,
     pixels: Arc<Converted>,
+    /// Tests only: counts this job in [`DumpSink::pending_jobs`] until it is dropped.
+    #[cfg(test)]
+    _pending: PendingJob,
+}
+
+/// Tests only: one job in its sink's pending count, from `submit` until the job is dropped:
+/// by the writer once its file and index line are written (the end of that loop pass, or a
+/// write error), or with a send that failed.
+#[cfg(test)]
+struct PendingJob(Arc<AtomicU64>);
+
+#[cfg(test)]
+impl PendingJob {
+    fn new(n: &Arc<AtomicU64>) -> Self {
+        n.fetch_add(1, Ordering::AcqRel);
+        Self(n.clone())
+    }
+}
+
+#[cfg(test)]
+impl Drop for PendingJob {
+    fn drop(&mut self) {
+        // Release: the job's file and index line are written before the count drops.
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl DumpSink {
@@ -493,7 +537,66 @@ impl DumpSink {
         Ok(Self {
             tx: Some(tx),
             writer: Some(writer),
+            #[cfg(test)]
+            stall: None,
+            #[cfg(test)]
+            pending: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// Tests only: the jobs `submit` has queued that the writer has not finished (file and
+    /// index line written). A harness clock waits for it to reach 0 before the next slot, so
+    /// the queue never fills behind a slow file (t_b2316526).
+    #[cfg(test)]
+    pub(crate) fn pending_jobs(&self) -> Arc<AtomicU64> {
+        self.pending.clone()
+    }
+
+    /// Tests only: [`DumpSink::create`] whose writer pauses for `stall` once, before creating
+    /// its `file`-th file (1-based): a file system that pauses mid-run (Windows CI,
+    /// t_1b194f86). The pause starts once the queue behind that file is full and the next
+    /// `submit` is blocking, as it is on Windows CI where the writer trails the pacer, so the
+    /// whole `stall` lands on that `submit` however fast the pacer runs. A harness whose clock
+    /// waits for the writer never fills the queue; the pause then starts after
+    /// [`WRITER_STALL_FILL_WAIT`], as it also would behind a pacer too slow to queue
+    /// `DUMP_QUEUE` + 1 jobs in that time. The writer prints which it was.
+    #[cfg(test)]
+    pub(crate) fn create_stalling(
+        dir: &Path,
+        plane: Plane,
+        crop: Crop,
+        file: u64,
+        stall: Duration,
+    ) -> io::Result<Self> {
+        let s = Arc::new(WriterStall {
+            file,
+            stall,
+            written: AtomicU64::new(0),
+            submitted: AtomicU64::new(0),
+            fired: std::sync::atomic::AtomicBool::new(false),
+        });
+        let plane_dir = dir.join(plane.label());
+        {
+            let mut v = WRITER_STALLS.lock().unwrap_or_else(|p| p.into_inner());
+            v.retain(|(d, _)| *d != plane_dir);
+            v.push((plane_dir, s.clone()));
+        }
+        let mut sink = Self::create(dir, plane, crop)?;
+        sink.stall = Some(s);
+        Ok(sink)
+    }
+
+    /// Tests only: whether the [`DumpSink::create_stalling`] pause for `plane` under `dir` has
+    /// been taken; forgets it either way.
+    #[cfg(test)]
+    pub(crate) fn take_writer_stall(dir: &Path, plane: Plane) -> bool {
+        let plane_dir = dir.join(plane.label());
+        let mut v = WRITER_STALLS.lock().unwrap_or_else(|p| p.into_inner());
+        let fired = v
+            .iter()
+            .any(|(d, s)| *d == plane_dir && s.fired.load(Ordering::Acquire));
+        v.retain(|(d, _)| *d != plane_dir);
+        fired
     }
 
     /// Stop the writer and return its result (the first write error, if any).
@@ -505,6 +608,76 @@ impl DumpSink {
             Some(Err(_)) => Err(io::Error::other("the dump writer panicked")),
         }
     }
+}
+
+/// Tests only: a one-time pause a dump writer takes before one file create
+/// ([`DumpSink::create_stalling`]), found by the writer through [`WRITER_STALLS`].
+#[cfg(test)]
+struct WriterStall {
+    /// The file (1-based, in submit order) the pause comes before.
+    file: u64,
+    stall: Duration,
+    /// Files this writer has started.
+    written: AtomicU64,
+    /// Jobs this sink's `submit` has queued or is queueing.
+    submitted: AtomicU64,
+    fired: std::sync::atomic::AtomicBool,
+}
+
+/// Tests only: the pending [`WriterStall`]s by plane directory, so parallel tests don't share
+/// one.
+#[cfg(test)]
+static WRITER_STALLS: Mutex<Vec<(std::path::PathBuf, Arc<WriterStall>)>> = Mutex::new(Vec::new());
+
+/// Tests only: how long a stalling writer waits for its queue to fill before it pauses anyway.
+#[cfg(test)]
+pub(crate) const WRITER_STALL_FILL_WAIT: Duration = Duration::from_secs(5);
+
+/// Tests only: take this writer's pause if the file about to be created is the stalled one.
+#[cfg(test)]
+fn writer_stall(dir: &Path) {
+    let Some(s) = WRITER_STALLS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|(d, _)| d == dir)
+        .map(|(_, s)| s.clone())
+    else {
+        return;
+    };
+    if s.written.fetch_add(1, Ordering::AcqRel) + 1 != s.file {
+        return;
+    }
+    // This writer holds job `file`; the queue is full once `DUMP_QUEUE` more are queued, and
+    // the `submit` after those is the one that blocks.
+    let blocking = s.file + DUMP_QUEUE as u64 + 1;
+    let until = std::time::Instant::now() + WRITER_STALL_FILL_WAIT;
+    let mut filled = false;
+    while std::time::Instant::now() < until {
+        // `submitted` counts a job before its send; with one producer, `blocking` counted means
+        // jobs up to `blocking - 1` are sent, the queue is full, and `submit` `blocking` (in
+        // flight since before it counted) cannot return until this file is written.
+        if s.submitted.load(Ordering::Acquire) >= blocking {
+            filled = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Which way it went, for a failing run's output: a full queue puts the pause on a
+    // `submit`; a drained one (a clock that waits for the writer) puts it on the clock.
+    eprintln!(
+        "noplayout-output test: {} writer stall {} ms before file {}: {}",
+        dir.display(),
+        s.stall.as_millis(),
+        s.file,
+        if filled {
+            "queue full, a submit is blocked"
+        } else {
+            "fill wait expired before a blocked submit was seen"
+        }
+    );
+    std::thread::sleep(s.stall);
+    s.fired.store(true, Ordering::Release);
 }
 
 fn write_dump(
@@ -520,6 +693,8 @@ fn write_dump(
         if !slow.is_zero() {
             std::thread::sleep(slow);
         }
+        #[cfg(test)]
+        writer_stall(dir);
         let data = plane.bytes(&s.pixels);
         let (w, h) = (s.width as usize, s.height as usize);
         let mut f = BufWriter::new(File::create(dir.join(format!("{:08}.raw", s.k)))?);
@@ -577,7 +752,13 @@ impl FrameSink for DumpSink {
             width: s.width,
             height: s.height,
             pixels,
+            #[cfg(test)]
+            _pending: PendingJob::new(&self.pending),
         };
+        #[cfg(test)]
+        if let Some(st) = &self.stall {
+            st.submitted.fetch_add(1, Ordering::AcqRel);
+        }
         let sent = self.tx.as_ref().map(|tx| tx.send(job));
         match sent {
             Some(Ok(())) => Ok(()),
