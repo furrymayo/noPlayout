@@ -256,6 +256,8 @@ const URL_ATTRIBUTES: &[&str] = &[
     "codebase",
     "archive",
     "ping",
+    "srcset",
+    "imagesrcset",
 ];
 
 fn check_attribute(
@@ -680,6 +682,8 @@ mod tests {
             "codebase",
             "archive",
             "ping",
+            "srcset",
+            "imagesrcset",
             "SRC",
             "x:src",
         ] {
@@ -819,6 +823,24 @@ mod tests {
             ),
             Ok((10, 10))
         );
+    }
+
+    /// R7-N3: `desc` and `title` are HTML integration points; inside them HTML turns
+    /// `<image>` into `<img>`, which fetches `srcset` without `src`.
+    #[test]
+    fn srcset_in_an_integration_point_is_refused() {
+        for body in [
+            r#"<desc><image srcset="https://example.invalid/x.png 1x"/></desc>"#,
+            r#"<title><image srcset="https://example.invalid/x.png"/></title>"#,
+            r#"<image srcset="https://example.invalid/x.png 1x"/>"#,
+            r#"<desc><image imagesrcset="https://example.invalid/x.png 1x"/></desc>"#,
+        ] {
+            assert_eq!(
+                check(wrap(body).as_bytes()),
+                Err(SvgReject::Unsafe("non-SVG URL attribute")),
+                "{body}"
+            );
+        }
     }
 
     #[test]
