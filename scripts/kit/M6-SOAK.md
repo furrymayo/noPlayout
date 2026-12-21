@@ -34,8 +34,15 @@ Every attempt requires a new results directory (default `results/host-…-m6-soa
   different launch time. Any process-set change prevents PASS.
 - `drive-events.jsonl`: scheduled and actual dispatch times, HTTP status/response.
 - `oracle.json`, `frames.csv`, `oracle-coverage.json`: existing receiver's strict
-  Mode A judgement and per-frame arrival evidence. First-air D-038/D-040/D-044
+  Mode A judgement and per-frame arrival evidence. The judged frame window is the
+  scripted interval, closed at the schedule's end. The receiver is asked for a
+  fixed 5 s tail beyond it, so its capture outlasts the schedule's end (about
+  5 s; `scheduleEndMinusLastArrivalUs` is then negative); the oracle judges the
+  tail frames under the same zero bar. First-air D-038/D-040/D-044
   exceptions are explicitly disabled for this harness; no oracle code changes.
+- `receiver-ready.jsonl`: the last 400 lines of the receiver's `--stream` log,
+  read just before the schedule's epoch, with line counts, showing the declared
+  warm-up was consumed before the epoch.
 - `run.json`, `verdict.json` and redacted logs: scope, mode, seed, failures,
   missing evidence and the per-process baseline/final/peak RSS.
 
@@ -45,10 +52,11 @@ baseline is the median of seconds [600,660); final RSS is the last minute's
 median, peak also reported. Swap end is compared to the first sample at minute
 10. This arithmetic is **proposed in ADR 0198; Caleb confirms at PR**.
 
-Missing evidence, >2-second sample/arrival coverage gaps, process changes,
-interruption, incomplete receiver results or short runs yield `needs review`,
-never PASS. Known failures remain listed even when the overall result needs
-review. SIGINT/SIGTERM stop only this run's owned children, save partial
+Missing evidence, >2-second sample/arrival coverage gaps, an uncovered beginning
+or end of the scripted interval (receiver not aligned with the measured schedule,
+or a missing tail), process changes, interruption, incomplete receiver results or
+short runs yield `needs review`, never PASS. Known failures remain listed even
+when the overall result needs review. SIGINT/SIGTERM stop only this run's owned children, save partial
 samples/schedule/verdict and remove the isolated profile using the existing kit
 lock check. Do not share raw temporary engine profiles: they contain credentials.
 

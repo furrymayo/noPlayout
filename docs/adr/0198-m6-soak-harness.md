@@ -52,12 +52,42 @@ slow control action cannot silently stop the sampler. Schedule lateness >2 s is
 also incomplete evidence, not an unreported schedule deviation.
 
 Run the existing NDI receiver with strict Mode A, a declared 120-frame warm-up,
-the requested number of judged slots and its arrival sidecar. Explicitly omit
+the scripted interval's judged slots plus a fixed 5 s tail (below) and its
+arrival sidecar. Explicitly omit
 `NOPLAYOUT_ORACLE_FIRST_AIR` from its environment: this task requires the zero
 row, not the D-038/D-040/D-044 partial row. Preserve the receiver's entire verdict
 (including source period, lag band, step, unreadable, ramp and plane checks), not
-just the five named frame counters. Require frame coverage within the sampled
-window; arrival gaps, incomplete data or absent oracle evidence require review.
+just the five named frame counters. Require frame coverage of the whole scripted
+interval, not merely of the sampled window. The receiver is launched before the
+measured schedule, and the schedule's epoch (with the sampler and clock drive)
+starts only after the receiver's discovery, lead-in and the declared 120-frame
+warm-up are consumed on the receiver's `--stream` event log, an existing oracle
+flag. The ready gate counts the warm-up the receiver's way: lead-in FILLs before
+the first readable one are skipped, and every FILL from it on counts, readable or
+not. The receiver judges a fixed frame count and exits once it has it, while the
+epoch necessarily starts a little after the warm-up's last frame (the ready poll
+and the evidence save). Asking for exactly the scripted interval's slots would
+therefore end its capture tens of milliseconds *before* the schedule's end on
+every healthy run, spending the margin below on harness latency and racing the
+receiver's exit against the drive loop's end tick. The receiver is instead asked
+for the interval's slots plus a fixed 5 s tail (`RECEIVER_TAIL_SECONDS`), so its
+capture outlasts the schedule's end. The tail frames are judged by the oracle
+under the same zero bar: it judges slightly more than two hours, which is
+stricter, not a threshold change. The judged window still closes at the
+schedule's end: the tail cannot extend the interval or replace a missing
+beginning, and the receiver gets a bounded 120 s grace after the end to finish
+its tail and write its report. The sampler runs until the receiver has exited.
+Coverage requires the first judged arrival at or before the epoch plus ten frame
+periods (about 167 ms at 60000/1001: a harness margin absorbing the ready poll,
+the pre-epoch evidence save and one frame period, not a PLAN threshold) and the
+last judged arrival at or after the schedule's end minus the same margin, with at
+least the scripted interval's judged-slot count. `oracle-coverage.json` records
+both edge distances; a healthy run shows the last arrival about 5 s after the
+schedule's end. An uncovered beginning or end of the scripted interval (a delayed
+receiver start or an early capture end) yields `needs review`; extra late frames
+cannot replace a missing prefix. Arrival gaps, incomplete data or absent oracle
+evidence require review. PLAN §5.5's receiver thresholds, the declared warm-up
+and the two-hour duration are unchanged by this rule.
 Health `frames.dropped` is `slots_skipped`; require zero **increase** in this and
 `pair_partial` over the measured window, excluding fixture/startup before that
 window. Record counter resets as incomplete evidence, never subtract them into
@@ -95,7 +125,13 @@ samples and copied logs to the results directory.
 
 Unit tests cover deterministic schedule/bounds, ps/sysctl parsing, missing reads,
 RSS math (including exactly 5%), swap, pressure 2, process changes, sample gaps,
-strict oracle gaps/defects, counter resets and both drive endpoint mappings.
+strict oracle gaps/defects, counter resets, both drive endpoint mappings and
+receiver alignment (delayed start, missing tail, aligned clean control,
+late-frame excess, non-monotone arrivals, the ten-frame margin at both edges,
+the pre-epoch ready gate and its evidence tail) and a receiver-contract
+rehearsal: a stand-in receiver obeying the oracle's contract against the
+driver's real ready gate, drive-loop step and coverage rule, on a virtual clock
+across harness latencies and once in real time with a 0 ms teardown.
 Studio real-engine rehearsals prove wiring only (PLAN §5.7); `--sampling-only`
 and `--engine-only` are explicitly non-qualifying. The two-hour M2 run(s), desktop
 app, NDI receiver, memory gates and first-air physical qualification remain
