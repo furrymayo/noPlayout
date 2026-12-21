@@ -35,10 +35,14 @@ Every attempt requires a new results directory (default `results/host-…-m6-soa
 - `drive-events.jsonl`: scheduled and actual dispatch times, HTTP status/response.
 - `oracle.json`, `frames.csv`, `oracle-coverage.json`: existing receiver's strict
   Mode A judgement and per-frame arrival evidence. The judged frame window is the
-  scripted interval, closed at the schedule's end. First-air D-038/D-040/D-044
+  scripted interval, closed at the schedule's end. The receiver is asked for a
+  fixed 5 s tail beyond it, so its capture outlasts the schedule's end (about
+  5 s; `scheduleEndMinusLastArrivalUs` is then negative); the oracle judges the
+  tail frames under the same zero bar. First-air D-038/D-040/D-044
   exceptions are explicitly disabled for this harness; no oracle code changes.
-- `receiver-ready.jsonl`: the receiver's `--stream` prefix through the ready
-  gate, showing the declared warm-up was consumed before the schedule's epoch.
+- `receiver-ready.jsonl`: the last 400 lines of the receiver's `--stream` log,
+  read just before the schedule's epoch, with line counts, showing the declared
+  warm-up was consumed before the epoch.
 - `run.json`, `verdict.json` and redacted logs: scope, mode, seed, failures,
   missing evidence and the per-process baseline/final/peak RSS.
 

@@ -106,11 +106,12 @@ class CoverageVerdictTests(unittest.TestCase):
     def test_aligned_clean_control_passes(self):
         # Aligned receiver: the epoch starts after the declared warm-up is
         # consumed, so the first judged frame arrives one frame period after the
-        # epoch; the requested judged-slot count ends ~50 ms after the schedule
-        # end (the receiver's own exact-count finish). The closed window must
-        # qualify this control as PASS with clean samples and report.
+        # epoch; the receiver is asked for the scripted interval plus its tail
+        # (receiver_frames), so its last judged frame lands after the schedule's
+        # end. The closed window must qualify this control as PASS with clean
+        # samples and report.
         seconds = 7200
-        requested = math.ceil(seconds * RATE_NUM / RATE_DEN)
+        requested = runner.receiver_frames(seconds)
         arrivals = declared_rate_arrivals(PERIOD_US_NUM // RATE_NUM, requested)
         end_ns = seconds * 1_000_000_000  # window closes at the schedule end
         cov, result = judge_from_coverage(arrivals, 0, end_ns, seconds)
@@ -158,6 +159,92 @@ class CoverageVerdictTests(unittest.TestCase):
             os.unlink(path)
         self.assertFalse(cov['ok'])
         self.assertIsNone(cov['firstArrivalUs'])
+
+
+# Ten and eleven frame periods at the declared 60000/1001, in whole
+# microseconds (floored as the driver floors its margin). Computed here, not
+# taken from the runner, so a widened margin cannot move the boundary with it.
+TEN_FRAMES_US = 10 * PERIOD_US_NUM // RATE_NUM
+ELEVEN_FRAMES_US = 11 * PERIOD_US_NUM // RATE_NUM
+
+
+class CoverageMarginBoundaryTests(unittest.TestCase):
+    """Pin the alignment margin at ten frame periods on both edges (review
+    t_4a92ebcd F2): ten frames late/early is inside, eleven is outside."""
+
+    SECONDS = 240
+    START_NS = 5_000_000_000  # a non-zero epoch on the watcher's clock
+
+    def judge(self, first_us, end_offset_us=0):
+        requested = math.ceil(self.SECONDS * RATE_NUM / RATE_DEN)
+        arrivals = declared_rate_arrivals(first_us, requested)
+        end_ns = (arrivals[-1] + end_offset_us) * 1000
+        path = write_arrivals(arrivals)
+        try:
+            return runner.coverage(path, self.START_NS, end_ns, self.SECONDS)
+        finally:
+            os.unlink(path)
+
+    def test_margin_constants_are_ten_frames(self):
+        self.assertEqual(TEN_FRAMES_US, 166833)
+        self.assertEqual(runner.COVERAGE_SLACK_US, TEN_FRAMES_US)
+
+    def test_first_arrival_exactly_ten_frames_after_epoch_is_ok(self):
+        cov = self.judge(self.START_NS // 1000 + TEN_FRAMES_US)
+        self.assertTrue(cov['ok'])
+
+    def test_first_arrival_eleven_frames_after_epoch_is_not_ok(self):
+        cov = self.judge(self.START_NS // 1000 + ELEVEN_FRAMES_US)
+        self.assertFalse(cov['ok'])
+
+    def test_last_arrival_exactly_ten_frames_before_end_is_ok(self):
+        cov = self.judge(self.START_NS // 1000, end_offset_us=TEN_FRAMES_US)
+        self.assertTrue(cov['ok'])
+
+    def test_last_arrival_eleven_frames_before_end_is_not_ok(self):
+        cov = self.judge(self.START_NS // 1000, end_offset_us=ELEVEN_FRAMES_US)
+        self.assertFalse(cov['ok'])
+
+    def test_coverage_reports_signed_edge_offsets(self):
+        # The evidence keeps both edge distances visible: a capture that
+        # outlasted the schedule shows a negative end-minus-last.
+        cov = self.judge(self.START_NS // 1000 + 1000, end_offset_us=-2_000_000)
+        self.assertIn('firstArrivalMinusScheduleStartUs', cov)
+        self.assertIn('scheduleEndMinusLastArrivalUs', cov)
+        self.assertEqual(cov['firstArrivalMinusScheduleStartUs'], 1000)
+        self.assertEqual(cov['scheduleEndMinusLastArrivalUs'], -2_000_000)
+        self.assertTrue(cov['ok'])
+
+
+class ReceiverRequestTests(unittest.TestCase):
+    """The receiver is asked for the scripted interval plus a fixed tail, so
+    its capture outlasts the schedule's end (review t_4a92ebcd F1)."""
+
+    def argv(self, seconds):
+        return runner.receiver_command(Path('bin/noplayout-oracle'), 'SRC (ch1)',
+                                       Path('stream.jsonl'), seconds)
+
+    def test_two_hour_request_is_interval_plus_tail(self):
+        argv = self.argv(7200)
+        frames = int(argv[argv.index('--frames') + 1])
+        interval = math.ceil(7200 * RATE_NUM / RATE_DEN)
+        self.assertEqual(interval, 431569)
+        # Five seconds of tail at 60000/1001: 431,868.1 -> 431,869 slots.
+        self.assertEqual(frames, 431869)
+        self.assertGreaterEqual(frames - interval, 5 * RATE_NUM // RATE_DEN)
+
+    def test_declared_receiver_values_unchanged(self):
+        argv = self.argv(7200)
+        opts = dict(zip(argv[2::2], argv[3::2]))
+        self.assertEqual(argv[1], 'receive')
+        self.assertEqual(opts['--rate'], '60000/1001')
+        self.assertEqual(opts['--size'], '1920x1080')
+        self.assertEqual(opts['--warmup'], '120')
+        self.assertEqual(opts['--mode'], 'A')
+        self.assertEqual(opts['--layout'], 'fill-alpha')
+        self.assertEqual((opts['--find-timeout'], opts['--lead-in-timeout'],
+                          opts['--frame-timeout']), ('30', '90', '30'))
+        self.assertEqual(opts['--stream'], 'stream.jsonl')
 
 
 class ReadyGateTests(unittest.TestCase):
@@ -210,12 +297,77 @@ class ReadyGateTests(unittest.TestCase):
             for p in patches:
                 p.stop()
 
-    def test_ready_after_declared_warmup_counts_readable_fills_only(self):
+    def test_ready_after_declared_warmup_skips_lead_in(self):
         with tempfile.TemporaryDirectory() as tmp:
             stream = Path(tmp) / 'stream.jsonl'
             self.write_stream(stream, readable=runner.WARMUP_FRAMES, lead_in=3)
             waited = self.run_gate(stream)
         self.assertGreaterEqual(waited, 0.0)
+
+    def fill(self, i, readable):
+        return json.dumps({'plane': 'fill', 'arrivalNs': i, 'tc': i,
+                           'a': 123 if readable else None, 'b': None,
+                           'probe': None, 'alphaN': None})
+
+    def write_mixed(self, path, after_first, unreadable_every=12, lead_in=40):
+        # Lead-in fills, then the first readable fill and `after_first - 1`
+        # more, every `unreadable_every`-th of them unreadable (the receiver
+        # still counts those toward its warm-up), with KEY lines interleaved
+        # (never counted: the receiver's warm-up is FILL frames).
+        lines = [self.fill(i, False) for i in range(lead_in)]
+        for k in range(after_first):
+            lines.append(self.fill(lead_in + k, k == 0 or k % unreadable_every != 0))
+            lines.append(json.dumps({'plane': 'key', 'arrivalNs': lead_in + k, 'tc': k}))
+        path.write_text('\n'.join(lines) + '\n')
+
+    def test_unreadable_fills_inside_warmup_count_like_the_receiver(self):
+        # Review t_4a92ebcd N1: once the first readable fill is in, the
+        # receiver counts every fill toward its warm-up. 120 such fills, nine of
+        # them unreadable, complete the warm-up: the gate must open on them.
+        with tempfile.TemporaryDirectory() as tmp:
+            stream = Path(tmp) / 'stream.jsonl'
+            self.write_mixed(stream, after_first=runner.WARMUP_FRAMES)
+            try:
+                waited = self.run_gate(stream, limit=0.2)
+            except common.Failure as error:
+                self.fail('gate did not count the receiver\'s warm-up fills: %s' % error)
+        self.assertEqual(waited, 0.0)
+
+    def test_one_fill_short_of_warmup_is_not_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stream = Path(tmp) / 'stream.jsonl'
+            self.write_mixed(stream, after_first=runner.WARMUP_FRAMES - 1, unreadable_every=7)
+            with self.assertRaises(common.Failure) as caught:
+                self.run_gate(stream, limit=0.2)
+        self.assertIn('warm-up', str(caught.exception))
+
+    def test_ready_evidence_keeps_the_tail_with_the_warmup(self):
+        # Review t_4a92ebcd N2: a lead-in longer than the retained line count
+        # must not leave the evidence without the warm-up's fills.
+        with tempfile.TemporaryDirectory() as tmp:
+            stream = Path(tmp) / 'stream.jsonl'
+            self.write_stream(stream, readable=runner.WARMUP_FRAMES, lead_in=500)
+            evidence = runner.ready_evidence(stream)
+        events = evidence['events']
+        self.assertLessEqual(len(events), 400)
+        readable = [e for e in events if e['plane'] == 'fill' and e['a'] is not None]
+        self.assertEqual(len(readable), runner.WARMUP_FRAMES)
+        self.assertEqual(events[-1]['arrivalNs'], 1000 + runner.WARMUP_FRAMES - 1)
+        self.assertEqual(evidence.get('streamLines'), 500 + runner.WARMUP_FRAMES)
+
+    def test_ready_evidence_drops_in_flight_final_line(self):
+        # The receiver keeps writing while the evidence is read: an unfinished
+        # final line is dropped, never parsed.
+        with tempfile.TemporaryDirectory() as tmp:
+            stream = Path(tmp) / 'stream.jsonl'
+            self.write_stream(stream, readable=runner.WARMUP_FRAMES, trailing_partial=True)
+            with stream.open('a') as handle:
+                handle.write('{"plane": "fi')
+            try:
+                evidence = runner.ready_evidence(stream)
+            except ValueError as error:
+                self.fail('in-flight final line was parsed: %s' % error)
+        self.assertEqual(evidence['events'][-1]['arrivalNs'], 1000 + runner.WARMUP_FRAMES - 1)
 
     def test_receiver_exit_before_ready_raises_with_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:
