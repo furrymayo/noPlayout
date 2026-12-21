@@ -188,6 +188,11 @@ pub struct Lane {
     /// last). Tests only: the oracle self-test bounds the monitor's `SenderStall` reports by it.
     #[cfg(test)]
     pub slow_submits: AtomicU64,
+    /// Tests only: set under the queue lock when `take` hands the thread a snapshot, cleared
+    /// once its `submit` has returned, so [`Lane::is_idle`] has no gap between the dequeue and
+    /// `in_flight_since` (t_bc254e09 review R1).
+    #[cfg(test)]
+    in_hand: std::sync::atomic::AtomicBool,
     pub k5: Mutex<K5State>,
     /// Snapshots this lane displaced from its own queue (newest wins) — the per-lane share of
     /// `Counters::submit_blocked`. The sender thread reads it across each `submit` to log a
@@ -261,11 +266,15 @@ impl Lane {
         self.cv.notify_one();
     }
 
-    /// Nothing queued and nothing in `submit` (tests pace a virtual clock on it).
+    /// Nothing queued, nothing taken and not yet submitted, and nothing in `submit` (tests pace
+    /// a virtual clock on it): once true, every snapshot offered so far has had its `submit`
+    /// return.
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         let q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
-        q.next.is_none() && self.in_flight_since.load(Ordering::Acquire) == 0
+        q.next.is_none()
+            && !self.in_hand.load(Ordering::Acquire)
+            && self.in_flight_since.load(Ordering::Acquire) == 0
     }
 
     pub fn stop(&self) {
@@ -280,6 +289,8 @@ impl Lane {
         let deadline = std::time::Instant::now() + idle;
         loop {
             if let Some(s) = q.next.take() {
+                #[cfg(test)]
+                self.in_hand.store(true, Ordering::Release);
                 return Take::Snap(s);
             }
             if q.stop {
@@ -355,6 +366,8 @@ impl Lane {
                 }
                 let r = sink.submit(plane, &snap);
                 lane.in_flight_since.store(0, Ordering::Release);
+                #[cfg(test)]
+                lane.in_hand.store(false, Ordering::Release);
                 let now = noplayout_frames::clock::mono_ns();
                 idle_from = now;
                 let took = now.saturating_sub(since);
@@ -545,7 +558,8 @@ impl DumpSink {
     /// `submit` is blocking, as it is on Windows CI where the writer trails the pacer, so the
     /// whole `stall` lands on that `submit` however fast the pacer runs. A harness whose clock
     /// waits for the writer never fills the queue; the pause then starts after
-    /// [`WRITER_STALL_FILL_WAIT`].
+    /// [`WRITER_STALL_FILL_WAIT`], as it also would behind a pacer too slow to queue
+    /// `DUMP_QUEUE` + 1 jobs in that time. The writer prints which it was.
     #[cfg(test)]
     pub(crate) fn create_stalling(
         dir: &Path,
@@ -638,9 +652,30 @@ fn writer_stall(dir: &Path) {
     // the `submit` after those is the one that blocks.
     let blocking = s.file + DUMP_QUEUE as u64 + 1;
     let until = std::time::Instant::now() + WRITER_STALL_FILL_WAIT;
-    while s.submitted.load(Ordering::Acquire) < blocking && std::time::Instant::now() < until {
+    let mut filled = false;
+    while std::time::Instant::now() < until {
+        // `submitted` counts a job before its send; with one producer, `blocking` counted means
+        // jobs up to `blocking - 1` are sent, the queue is full, and `submit` `blocking` (in
+        // flight since before it counted) cannot return until this file is written.
+        if s.submitted.load(Ordering::Acquire) >= blocking {
+            filled = true;
+            break;
+        }
         std::thread::sleep(Duration::from_millis(1));
     }
+    // Which way it went, for a failing run's output: a full queue puts the pause on a
+    // `submit`; a drained one (a clock that waits for the writer) puts it on the clock.
+    eprintln!(
+        "noplayout-output test: {} writer stall {} ms before file {}: {}",
+        dir.display(),
+        s.stall.as_millis(),
+        s.file,
+        if filled {
+            "queue full, a submit is blocked"
+        } else {
+            "queue not full after the fill wait"
+        }
+    );
     std::thread::sleep(s.stall);
     s.fired.store(true, Ordering::Release);
 }

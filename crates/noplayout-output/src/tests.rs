@@ -728,6 +728,69 @@ fn slots_displaced_before_the_lane_takes_are_a_late_wake_not_a_blocked_send() {
     );
 }
 
+/// The test clocks pace on [`Lane::is_idle`]: it must not read idle between the thread's
+/// `take` and its `submit` (the dequeued snapshot is in neither the queue nor `submit` yet),
+/// or a virtual clock could advance before that slot's job exists (t_bc254e09 review R1).
+#[test]
+fn a_lane_is_not_idle_between_take_and_submit() {
+    struct Fast(Arc<Mutex<Vec<u64>>>);
+    impl FrameSink for Fast {
+        fn submit(&mut self, _plane: Plane, s: &Snapshot) -> std::io::Result<()> {
+            self.0.lock().unwrap().push(s.k);
+            Ok(())
+        }
+    }
+    let counters = Arc::new(Counters::default());
+    let meta = PaintMeta {
+        inc: 1,
+        paint_seq: 1,
+        painted_at_ns: 0,
+        width: 1,
+        height: 1,
+        stride: 4,
+    };
+    let px = pacer::single_row(Converted {
+        fill: vec![0; 4],
+        key: Some(vec![0]),
+    });
+    let snap = |k| {
+        Arc::new(Snapshot::new(
+            k,
+            0,
+            meta,
+            false,
+            px.clone(),
+            1,
+            counters.clone(),
+        ))
+    };
+    // The gap itself: taken by hand, as the sender thread does, and not yet submitted.
+    let lane = Lane::new("ndi-fill-test");
+    assert!(lane.is_idle());
+    lane.offer(snap(0), &counters);
+    assert!(!lane.is_idle(), "queued");
+    assert!(matches!(
+        lane.take(Duration::ZERO),
+        crate::sink::Take::Snap(_)
+    ));
+    assert!(!lane.is_idle(), "taken, submit not yet returned");
+    // The sender thread clears it once `submit` has returned.
+    let lane = Arc::new(Lane::new("ndi-fill-test"));
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let h = lane
+        .spawn(Plane::Fill, Box::new(Fast(sent.clone())), None)
+        .unwrap();
+    lane.offer(snap(1), &counters);
+    let t = std::time::Instant::now();
+    while !lane.is_idle() && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(lane.is_idle(), "submit returned");
+    assert_eq!(*sent.lock().unwrap(), vec![1]);
+    lane.stop();
+    h.join().unwrap().unwrap();
+}
+
 const MS: u64 = 1_000_000;
 
 /// The renderer re-probes every 100 ms while paints are stopped (E-057). The stall is due 250 ms

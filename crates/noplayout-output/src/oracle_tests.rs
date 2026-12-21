@@ -458,6 +458,12 @@ fn clean_dump_passes_the_mode_a_row() {
 /// queued file before the next slot (t_b2316526), as a real-time pacer gives the writer a
 /// whole period per slot. The queue then never fills, so the pause starts after
 /// [`crate::sink::WRITER_STALL_FILL_WAIT`] and delays the virtual clock, not a `submit`.
+///
+/// What this row does and does not cover: the dump oracle runs check pixels, timecode and the
+/// sender-fault detectors on a logical clock that waits for the writer, so they no longer say
+/// anything about DumpSink's throughput or its queue absorbing a slow disk in real time; this
+/// row passing is not evidence that the 16-slot queue absorbs a 600 ms pause. That backpressure
+/// stays the product's (ADR 0070 §4) and is outside these rows (t_bc254e09 review R3).
 #[test]
 fn clean_dump_absorbs_a_one_file_writer_stall_on_both_planes() {
     let Run {
