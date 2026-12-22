@@ -7,12 +7,11 @@
 //! the tests' own replay evidence: it says which incarnation actually froze on which seq,
 //! independent of what the engine concluded.
 //!
-//! `k2g_first::k2g_first_cold_replay_still_quarantines_the_poison_action` (in
-//! `channels_poison_k2g_first_tests.rs`) is the December K2g-first failure (t_ae6e1cca,
-//! t_4c67f271): it is expected to FAIL until the approved product fix lands. The tests here are
-//! controls that hold on main today and must keep holding after it.
+//! The tests here are controls: a poison action must be quarantined, a valid long action or a
+//! slow load must not. The two slow-load tests are ADR 0207's end-to-end proof that a slow load
+//! answered just before its next beat is not a K3a.
 use super::*;
-use crate::hostbus::state::{Command, Target};
+use crate::hostbus::state::{Command, Phase, Target};
 use serde_json::Value;
 
 const POISON: &str = "showMessage";
@@ -82,6 +81,28 @@ fn quarantined(v: &Value) -> Vec<(String, u64)> {
 /// A rig with fake pages and the given markers, channel 1 added with a ready standby and one
 /// graphic loaded on [`LAYER`] (answered). Returns the channel's host-bus handle.
 async fn on_air(markers: &[(&str, &str)]) -> (Rig, crate::hostbus::ChannelHandle) {
+    let (r, ch) = ready(markers).await;
+    let (_, rx) = ch
+        .command(Command::Load {
+            layer: LAYER,
+            graphic_url: "/g".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    // A `slow-load` page answers late; every other load is answered at once.
+    let res = tokio::time::timeout(Duration::from_secs(5), rx).await;
+    assert!(
+        matches!(res, Ok(Ok(_))),
+        "the load was not answered: {res:?}"
+    );
+    (r, ch)
+}
+
+/// [`on_air`] up to its load: a rig with fake pages and the given markers, channel 1 added
+/// with a ready standby and nothing loaded, 2.5 s past the standby being ready.
+async fn ready(markers: &[(&str, &str)]) -> (Rig, crate::hostbus::ChannelHandle) {
     let r = Rig::start();
     fs::write(r.root.join("fake-pages"), "").unwrap();
     for (name, body) in markers {
@@ -99,21 +120,6 @@ async fn on_air(markers: &[(&str, &str)]) -> (Rig, crate::hostbus::ChannelHandle
     // short silence would pass for the wrong reason.
     tokio::time::sleep(Duration::from_millis(2500)).await;
     let ch = r.bus.channel("1").unwrap();
-    let (_, rx) = ch
-        .command(Command::Load {
-            layer: LAYER,
-            graphic_url: "/g".into(),
-            data: None,
-            cued: false,
-        })
-        .await
-        .unwrap();
-    // A `slow-load` page answers late; every other load is answered at once.
-    let res = tokio::time::timeout(Duration::from_secs(5), rx).await;
-    assert!(
-        matches!(res, Ok(Ok(_))),
-        "the load was not answered: {res:?}"
-    );
     (r, ch)
 }
 
@@ -294,22 +300,93 @@ async fn a_valid_long_action_clears_the_poison_watch() {
     r.stop().await;
 }
 
-/// Negative control (holds on main): a slow load, 1.7 s silent while `Loading`. That is inside
-/// the 2 s loading deadline but past the 500 ms ordinary deadline plus K3b's 1 s window, so if
-/// a load were judged on the ordinary line it would be quarantined; it must be neither a
-/// failure nor a quarantine.
+/// Negative control (E5; ADR 0207): a slow load, silent while `Loading` past the 500 ms line
+/// plus K3b's 1 s window and inside the 2 s loading line, is neither a failure nor a
+/// quarantine.
+///
+/// The load's end is the test's, on the engine's own clock: both program pages hold the load
+/// (`hold-load`) until the host bus reports the active's page silent 1.5 s with the load still
+/// `Loading`; only then is it released. The page answers on its next beat tick with its beat
+/// right behind the answer, on the default socket (Nagle on), so the Result→Beat gap is the
+/// real one, not removed. The one timing assumption left is the product's: once released, the
+/// page answers before its silence reaches the unchanged 2 s line (about 0.4 s of slack).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_load_is_not_a_failure() {
     let _fork = crate::FORK_GUARD.read().await;
-    let (r, _ch) = on_air(&[("slow-load", "1700")]).await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let (r, ch) = ready(&[("hold-load", "")]).await;
+    let active = view(&r)["activeInc"].as_u64().expect("an active renderer");
+    let (d, rx) = ch
+        .command(Command::Load {
+            layer: LAYER,
+            graphic_url: "/g".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    let held = Duration::from_millis(1500);
+    let give_up = tokio::time::Instant::now() + Duration::from_secs(5);
+    let silent = loop {
+        let v = ch.inspect().await.unwrap();
+        let loading = v
+            .instances
+            .iter()
+            .any(|i| i.instance_id == d.instance_id && i.phase == Phase::Loading);
+        assert!(loading, "the held load left Loading: {:?}", v.instances);
+        let silent = v
+            .pages
+            .iter()
+            .find(|p| p.inc == Some(active))
+            .map(|p| Duration::from_millis(p.beat_age_ms));
+        if let Some(s) = silent.filter(|s| *s >= held) {
+            break s;
+        }
+        assert!(
+            tokio::time::Instant::now() < give_up,
+            "the active page never went silent {held:?}: {silent:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    fs::write(r.root.join("release-load"), "").unwrap();
+    let res = tokio::time::timeout(Duration::from_secs(5), rx)
+        .await
+        .expect("the released load was never answered")
+        .expect("the request's receiver was dropped");
+    assert_eq!((res.seq, res.status_code), (d.seq, 200), "{res:?}");
+    // Well past one 500 ms line after the answer: a K3a on the answer would show by now.
+    tokio::time::sleep(Duration::from_secs(1)).await;
     let v = view(&r);
     assert!(quarantined(&v).is_empty(), "{v}");
     assert!(
         kinds(&v).is_empty(),
-        "a slow load failed a renderer: {:?}",
+        "a slow load ({silent:?} silent at release) failed a renderer: {:?}",
         kinds(&v)
     );
+    assert_eq!(v["activeInc"].as_u64(), Some(active), "{v}");
+    r.stop().await;
+}
+
+/// Regression (ADR 0207; Arm C of t_4965614d, widened): a 1.7 s slow load whose page answers,
+/// skips two beats and beats again 200 ms later, on a socket with Nagle off so the gap is exactly
+/// that. The supervisor ticks every 100 ms, so at least one tick lands strictly inside the gap
+/// whatever its phase. Before ADR 0207 that tick judged the whole load-time silence against the
+/// 500 ms line, because the answer had already committed: K3a/cold on a healthy page. (Arm C's
+/// one-period gap, 100 ms, is the tick period itself; a tick then misses the gap in a few
+/// percent of runs, so main passed 1 of 20 on a Mac Studio.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_load_whose_next_beat_lags_its_answer_is_not_a_failure() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let (r, _ch) = on_air(&[("slow-load", "1700"), ("slow-load-beat-lag", "2")]).await;
+    let active = view(&r)["activeInc"].as_u64();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let v = view(&r);
+    assert!(quarantined(&v).is_empty(), "{v}");
+    assert!(
+        kinds(&v).is_empty(),
+        "a slow load answered 200 ms before its next beat failed a renderer: {:?}",
+        kinds(&v)
+    );
+    assert_eq!(v["activeInc"].as_u64(), active, "{v}");
     r.stop().await;
 }
 

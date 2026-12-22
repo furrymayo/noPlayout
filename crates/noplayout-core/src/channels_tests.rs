@@ -244,6 +244,9 @@ impl Rig {
 /// - `slow-action` holds lines `<id> <ms>` (every incarnation) or `<id> <ms> <inc>` (that one):
 ///   the page stays silent (no beat) that long, then answers 200 and beats again (a valid long
 ///   action); `slow-load` holds `<ms>` (a slow load).
+/// - `hold-load` (ADR 0207): a load is held silent until the test writes `release-load`.
+/// - `slow-load-beat-lag` holds `<n>` (ADR 0207): the first beat after a slow answer lags `n`
+///   beat periods, on a socket with Nagle off.
 /// - `stall-after-apply` holds `<id> <inc>`: that incarnation applies the action (one beat with
 ///   it as `lastAppliedSeq`), then freezes without answering, as a page does when something
 ///   after the action (a checkpoint tail, a CPU stall) stops it.
@@ -308,7 +311,27 @@ mod page_markers {
         {
             return Act::Slow(ms);
         }
+        if v["method"] == "load" && read(root, "hold-load").is_some() {
+            return Act::Slow(HOLD_LOAD_MS);
+        }
         Act::Answer
+    }
+
+    /// How long a `hold-load` page holds a load when the test never writes `release-load`.
+    const HOLD_LOAD_MS: u64 = 30_000;
+
+    /// `hold-load` (ADR 0207): a load is held silent until the test writes `release-load`; the
+    /// page answers on its next beat tick, its beat right behind the answer.
+    pub fn load_released(root: &Path) -> bool {
+        root.join("release-load").exists()
+    }
+
+    /// `slow-load-beat-lag` holds `<n>` (ADR 0207): after answering a slow action or load the
+    /// page skips its next `n` beats, so its first beat after the answer lags `n` beat periods
+    /// (100 ms each). The page's socket also runs with Nagle off, so the gap is that and only
+    /// that (Arm C of t_4965614d).
+    pub fn beat_lag(root: &Path) -> Option<u32> {
+        read(root, "slow-load-beat-lag").and_then(|s| s.parse().ok())
     }
 
     /// `slow-action` lines are `<id> <ms>` or `<id> <ms> <inc>`; a line naming this
@@ -407,7 +430,16 @@ fn fake_page(
             .unwrap();
         rt.block_on(async move {
             let url = format!("ws://127.0.0.1:{port}/ws/host/{channel}");
-            let Ok((mut ws, _)) = tokio_tungstenite::connect_async(url).await else {
+            // Poison-test markers apply to program pages only.
+            let markers = (role == "program")
+                .then(page_markers::root)
+                .flatten();
+            let nodelay = markers
+                .as_deref()
+                .is_some_and(|r| page_markers::beat_lag(r).is_some());
+            let Ok((mut ws, _)) =
+                tokio_tungstenite::connect_async_with_config(url, None, nodelay).await
+            else {
                 return;
             };
             let mut reg = json!({"type":"Register","channel":channel,"role":role,"hostVersion":"0.0.1"});
@@ -422,24 +454,28 @@ fn fake_page(
             let mut applied = 0u64;
             let mut n = 0u64;
             let mut beats = tokio::time::interval(Duration::from_millis(100));
-            // Poison-test markers apply to program pages only.
-            let markers = (role == "program")
-                .then(page_markers::root)
-                .flatten();
             // Hung for good on this seq: silent, answers nothing (the socket stays open).
             let mut hung: Option<u64> = None;
             // A slow action: silent until then, then this result and its seq.
             let mut slow: Option<(tokio::time::Instant, Value, u64)> = None;
+            // Beats still to skip after a slow answer (`slow-load-beat-lag`).
+            let mut quiet = 0u32;
             loop {
                 tokio::select! {
                     _ = beats.tick() => {
                         if !run.load(Ordering::Relaxed) { return; }
                         if hung.is_some() { continue; }
                         if let Some((due, ..)) = &slow {
-                            if tokio::time::Instant::now() < *due { continue; }
+                            let released = markers.as_deref().is_some_and(page_markers::load_released);
+                            if tokio::time::Instant::now() < *due && !released { continue; }
                             let (_, result, seq) = slow.take().unwrap();
                             applied = applied.max(seq);
                             if ws.send(Message::Text(result.to_string().into())).await.is_err() { return; }
+                            quiet = markers.as_deref().and_then(page_markers::beat_lag).unwrap_or(0);
+                        }
+                        if quiet > 0 {
+                            quiet -= 1;
+                            continue;
                         }
                         n += 1;
                         let beat = json!({"type":"Beat","n":n,"rafCount":n,"lagMs":1.0,"lastAppliedSeq":applied});
