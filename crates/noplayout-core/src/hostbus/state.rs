@@ -152,7 +152,8 @@ struct Conn {
     last_beat: Option<(u64, f64, u64)>,
     /// The last beat's `(acceptedSeq, outstanding)` when it carried them (ADR 0079).
     progress: Option<(u64, Vec<u64>)>,
-    /// When the last beat (or the registration) arrived: K3a detection (§2.13.1).
+    /// When the page last showed it is alive: its last beat, its last live answer as the
+    /// authoritative page (ADR 0207), or its registration. K3a detection (§2.13.1).
     beat_at: std::time::Instant,
     /// A standby program page's results for still-pending seqs, used at promotion (§2.14).
     held: BTreeMap<u64, PageResult>,
@@ -1504,6 +1505,14 @@ impl ChannelState {
     // ---- page messages ----
 
     pub fn page(&mut self, conn: ConnId, msg: HostUp) -> Out {
+        self.page_at(conn, msg, std::time::Instant::now())
+    }
+
+    /// [`Self::page`] with the actor's receipt instant given explicitly. Production always
+    /// passes `Instant::now()` (through `page`); tests pass a controlled monotonic instant so
+    /// liveness ages are exact (ADR 0207). Only the page's liveness clock (`beat_at`) reads
+    /// `now` here.
+    pub fn page_at(&mut self, conn: ConnId, msg: HostUp, now: std::time::Instant) -> Out {
         let mut out = Out::default();
         let authoritative = self.authoritative_conn() == Some(conn);
         let Some(role) = self.conns.get(&conn).map(|c| c.role) else {
@@ -1526,7 +1535,7 @@ impl ChannelState {
                     c.progress = accepted_seq
                         .zip(outstanding)
                         .filter(|(a, o)| valid_progress(last_applied_seq, *a, o));
-                    c.beat_at = std::time::Instant::now();
+                    c.beat_at = now;
                 }
             }
             HostUp::Synced { seq } => {
@@ -1579,6 +1588,17 @@ impl ChannelState {
                         .conns
                         .get(&conn)
                         .is_some_and(|c| r.seq <= c.replay_upto);
+                // ADR 0207: a live answer from the authoritative page is a sign of life, the
+                // same as a beat. Committing a load's result moves K3a's line from 2 s to
+                // 500 ms at once; the silence it is judged on must restart at that answer, not
+                // at the beat before the load. Replay answers and every other page's results
+                // (standby, preview, web mirrors) leave the clock alone.
+                if authoritative
+                    && !replay
+                    && let Some(c) = self.conns.get_mut(&conn)
+                {
+                    c.beat_at = now;
+                }
                 if replay {
                     // Replay results never commit; they are only compared (§2.14, §2.13.2).
                     self.compare_replay(&r);
@@ -1758,6 +1778,12 @@ impl ChannelState {
 
     /// Pages registered on this channel, with their last beat, for Health.
     pub fn pages(&self) -> Vec<PageView> {
+        self.pages_at(std::time::Instant::now())
+    }
+
+    /// [`Self::pages`] read at an explicit instant (production: `Instant::now()`, through
+    /// `pages`); ages are engine time from the recorded receipt to `now`, never negative.
+    pub fn pages_at(&self, now: std::time::Instant) -> Vec<PageView> {
         self.conns
             .iter()
             .map(|(conn_id, c)| PageView {
@@ -1772,7 +1798,7 @@ impl ChannelState {
                 last_applied_seq: c.last_beat.map(|b| b.2),
                 accepted_seq: c.progress.as_ref().map(|p| p.0),
                 outstanding: c.progress.as_ref().map(|p| p.1.clone()),
-                beat_age_ms: c.beat_at.elapsed().as_millis() as u64,
+                beat_age_ms: now.saturating_duration_since(c.beat_at).as_millis() as u64,
                 held: c.held.len(),
             })
             .collect()
