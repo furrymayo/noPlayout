@@ -1071,15 +1071,7 @@ impl Supervisor {
             self.page_seen = Some((a_inc, Instant::now()));
             return self.check_standby(&view).await;
         }
-        let loading = view
-            .instances
-            .iter()
-            .any(|i| matches!(i.phase, crate::hostbus::state::Phase::Loading));
-        let deadline = if loading {
-            BEAT_DEADLINE_LOADING
-        } else {
-            BEAT_DEADLINE
-        };
+        let deadline = beat_line(&view.instances);
         let applied = |inc: u64| page(inc).and_then(|p| p.last_applied_seq).unwrap_or(0);
         // K3a's first-beat allowance runs from configure (or promotion), or from the first
         // load if that came later (D-028).
@@ -1093,7 +1085,7 @@ impl Supervisor {
             Some(p) => Duration::from_millis(p.beat_age_ms),
             None => gone_for,
         };
-        let stalled = a_since.elapsed() > BEAT_DEADLINE_LOADING && silent > deadline;
+        let stalled = k3a_stalled(a_since.elapsed(), silent, deadline);
         let standby_stopped = |seq: u64| {
             self.standby
                 .as_ref()
@@ -2036,6 +2028,28 @@ fn startup_failure(ui_latency: Duration) -> Failure {
     }
 }
 
+/// K3a's beat line for the active page (§2.13.1, D-028): `BEAT_DEADLINE_LOADING` (2 s) while
+/// any instance on the channel is `Loading`, else `BEAT_DEADLINE` (500 ms). The line follows
+/// the channel's *current* phase, so the silence judged against it must restart whenever the
+/// page shows it is alive, an answer included (ADR 0207).
+fn beat_line(instances: &[crate::hostbus::state::InstanceView]) -> Duration {
+    if instances
+        .iter()
+        .any(|i| matches!(i.phase, crate::hostbus::state::Phase::Loading))
+    {
+        BEAT_DEADLINE_LOADING
+    } else {
+        BEAT_DEADLINE
+    }
+}
+
+/// K3a (§2.13.1): the active page has been `silent` (no beat, no live answer, ADR 0207) past
+/// `deadline`, judged only once its first-beat allowance (`BEAT_DEADLINE_LOADING` from
+/// configure, promotion or first load, D-028) is over.
+fn k3a_stalled(judged_for: Duration, silent: Duration, deadline: Duration) -> bool {
+    judged_for > BEAT_DEADLINE_LOADING && silent > deadline
+}
+
 /// Whether `kind` takes the warm path onto a standby of eligibility `standby` (the loop guard
 /// is judged apart): Exact and Ready-inexact are promotable; Not ready never is; K3b never is,
 /// whatever the standby reads, since the action froze every replica (ADR 0067, ADR 0079).
@@ -2087,6 +2101,10 @@ fn k3b_step(
         Some(Standby { stale: false, .. }) => K3bStep::K3a,
     }
 }
+
+#[cfg(test)]
+#[path = "supervisor_liveness_tests.rs"]
+mod liveness_tests;
 
 #[cfg(test)]
 mod tests {

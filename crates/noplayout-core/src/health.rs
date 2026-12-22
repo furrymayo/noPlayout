@@ -407,7 +407,8 @@ pub struct PageLag {
     /// The renderer incarnation hosting the page (program pages; a preview registers without).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inc: Option<u64>,
-    /// Milliseconds since the page's last `Beat` (or its registration; §2.13.1 K3a reads it).
+    /// Milliseconds since the page's last `Beat`, its last live answer as the authoritative
+    /// page (ADR 0207), or its registration (§2.13.1 K3a reads it).
     pub since_last_ms: u64,
     /// The page's own `lagMs` from its last beat: receipt time minus the action's `ts`
     /// (§4.3); `None` before the first beat.
