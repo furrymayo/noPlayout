@@ -75,13 +75,18 @@ class Api:
     def __init__(self, port, token):
         self.port, self.token = port, token
 
-    def call(self, method, path, body=None, upload=None, timeout=3):
+    def call(self, method, path, body=None, upload=None, timeout=3, headers=None):
         if not path.startswith("/api/v1/"):
             raise Failure("refused non-API path")
         # curl reads credentials from stdin, never argv or a temporary config file.
         config = f'header = "x-noplayout-token: {self.token}"\n'
         args = ["curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", str(timeout),
                 "--config", "-", "--request", method, "--write-out", "\n%{http_code}"]
+        for key, value in (headers or {}).items():
+            # This kit extension is solely for settings optimistic concurrency.
+            if key != 'If-Match' or not re.fullmatch(r'"[0-9]+"', value):
+                raise Failure('refused unsupported kit header')
+            args += ['--header', key + ': ' + value]
         if body is not None:
             args += ["--header", "Content-Type: application/json", "--data-binary", json.dumps(body)]
         if upload:
