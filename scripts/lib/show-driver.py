@@ -71,6 +71,10 @@ class Failure(RuntimeError):
     pass
 
 
+class ReceiverStopped(Failure):
+    """The kit receiver ended; this is not evidence about the product's output."""
+
+
 class Api:
     def __init__(self, port, token):
         self.port, self.token = port, token
@@ -240,7 +244,7 @@ def log(message):
     print(time.strftime("%H:%M:%S ") + message, file=sys.stderr, flush=True)
 
 
-NDI_WATCH = None  # (Popen, status path) while the kit's own NDI receivers run.
+NDI_WATCH = None  # (Popen, status path, per-instance metadata) while receivers run.
 RESULTS = None  # The run's results folder (main()), where the watcher's status goes.
 
 
@@ -259,23 +263,70 @@ def start_ndi_watch(names, status, bin_dir=None):
         args += ["--name", name]
     # stdin stays open while the driver lives; the watcher stops when it closes. Its stderr is
     # the driver's (logs/driver.log).
+    state = {"spawnMono": time.monotonic(), "spawnClockNs": watch_clock_ns(),
+             "foundAnySource": False}
     proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-    NDI_WATCH = (proc, Path(status))
+    NDI_WATCH = (proc, Path(status), state)
     log(f"NDI watch started for {names}")
 
 
 def stop_ndi_watch():
+    """Reap and record every receiver end without masking a failure in a finally block."""
     global NDI_WATCH
     if NDI_WATCH is None:
         return
-    proc, _ = NDI_WATCH
+    proc, status, state = NDI_WATCH
     NDI_WATCH = None
+
+    def diagnostic(message):
+        try:
+            log(message)
+        except Exception:
+            pass  # Even a closed stderr must not replace the original failure.
+
+    how = "stdin-close"
+    try:
+        if proc.poll() is not None:
+            how = "already-exited"
+    except Exception:
+        diagnostic("NDI receiver exit: could not poll receiver")
     try:
         if proc.stdin:
             proc.stdin.close()
-        proc.wait(timeout=5)
     except Exception:
-        proc.kill()
+        diagnostic("NDI receiver exit: could not close stdin")
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        how = "killed-after-timeout"
+        try:
+            proc.kill()
+            proc.wait(timeout=5)
+        except Exception:
+            diagnostic("NDI receiver exit: could not reap receiver after kill")
+    except Exception:
+        diagnostic("NDI receiver exit: could not wait for receiver")
+
+    rc = proc.returncode
+    signal_name = None
+    if rc is not None and rc < 0:
+        import signal
+        try:
+            signal_name = signal.Signals(-rc).name
+        except ValueError:
+            signal_name = f"SIG{-rc}"
+    record = {"event": "receiver-exit", "pid": proc.pid, "how": how,
+              "elapsedS": round(time.monotonic() - state["spawnMono"], 3),
+              "returncode": rc, "exitCode": rc if rc is not None and rc >= 0 else None,
+              "signal": signal_name, "foundAnySource": state["foundAnySource"], "stage": STAGE}
+    try:
+        with status.with_name("receiver-events.jsonl").open("a") as events:
+            events.write(json.dumps(record) + "\n")
+    except Exception:
+        diagnostic("NDI receiver exit: could not write receiver-events.jsonl")
+    diagnostic(f"NDI receiver exit: pid={record['pid']} how={how} exit={record['exitCode']} "
+               f"signal={signal_name} elapsed={record['elapsedS']:.3f}s")
+    return record
 
 
 def watch_clock_ns():
@@ -346,6 +397,30 @@ def ndi_watch_gaps(watch, names, max_age_ms=1000):
 
 
 def check_ndi(api, require=False, wait=30, bin_dir=None):
+    def checked_watch():
+        if NDI_WATCH is None:
+            return None
+        proc, status, state = NDI_WATCH
+        watch = read_ndi_watch(status)
+        if watch is not None:
+            written = watch.get("writtenMonoNs")
+            if (isinstance(written, int) and not isinstance(written, bool)
+                    and written >= state["spawnClockNs"]
+                    and any(isinstance(s, dict) and s.get("found") is True
+                            for s in watch.get("sources", []))):
+                state["foundAnySource"] = True
+        if proc.poll() is not None:
+            record = stop_ndi_watch()
+            assert record is not None
+            outcome = record["signal"] or f"exit code {record['exitCode']}"
+            phase = ("after it had found sources" if record["foundAnySource"]
+                     else "before it found any source")
+            raise ReceiverStopped(f"infrastructure stop: the kit's own NDI receiver ended with "
+                                  f"{outcome}, {record['elapsedS']:.3f} s since start, {phase}; "
+                                  "not a product result")
+        return watch
+
+    checked_watch()  # Do not hide an existing receiver's exit behind a health/API failure.
     health = api.call("GET", "/api/v1/health")
     # The engine's wire value for a found runtime is "ok" (outputs.rs RuntimeState, snake_case).
     runtime = health["ndi"]["runtime"]["state"]
@@ -368,11 +443,11 @@ def check_ndi(api, require=False, wait=30, bin_dir=None):
             return "senders up (no receiver check)"
         start_ndi_watch(names, Path(RESULTS or tempfile.mkdtemp(prefix="ndi-watch-")) / "ndi-watch.json", bin_dir=bin_dir)
     assert NDI_WATCH is not None
-    _, status = NDI_WATCH
+    checked_watch()
     # Proven by frames our own receivers get (the same bar: both sources sending).
     end = time.monotonic() + wait
     while True:
-        watch = read_ndi_watch(status)
+        watch = checked_watch()
         gaps = ndi_watch_gaps(watch, names)
         if watch is not None and not gaps:
             frames = {s["name"]: s["frames"] for s in watch["sources"]}

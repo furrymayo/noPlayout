@@ -6,6 +6,12 @@ receivers on this Mac, held for the whole run: a source counts as sending when
 those receivers get its frames. NDI Studio Monitor is optional, for your eyes only
 (it shows one source per window; File → New Window for the second).
 
+Every receiver end is recorded in `receiver-events.jsonl` beside its status file,
+including the exit code or signal and whether that instance found any source. If
+the kit's own receiver ends unexpectedly, the run stops with `FAIL <stage>:
+infrastructure stop: … not a product result`; it does not replace the receiver
+or report that event as a product output failure.
+
 On this 8 GB Mac the Playout preview monitors are off by default (D-056); the
 runs use that default.
 
