@@ -26,7 +26,7 @@
   const failure = $derived(portInUse(store.health?.listener));
   const address = $derived(apiAddress(lan, store.settings.document?.server.port ?? doc.server.port));
   const ross = $derived(rossTalkLine(store.health?.rosstalk));
-  $effect(() => { if (failure) advanced = true; });
+  $effect(() => { if (failure || ross?.tone === 'error') advanced = true; });
   onMount(() => { void lanAddresses().then((a) => lan = a); });
   function server(p: Partial<Settings['server']>) { onedit({ ...doc, server: { ...doc.server, ...p } }); }
   function rosstalk(p: Partial<Settings['rosstalk']>) { onedit({ ...doc, rosstalk: { ...doc.rosstalk, ...p } }); }
@@ -55,6 +55,7 @@
   <label>{W.API_ADDRESS}<code>{address}</code><button type="button" onclick={() => copy(address)}>{W.COPY}</button><button type="button" onclick={() => store.engine.origin && openExternal(`${store.engine.origin}${OTHER_PATHS.apiDocs}`)}>{W.OPEN_API_DOCS}</button></label>
   {#if store.health?.remote}<p>{W.CONTROLLERS(store.health.remote.eventClients)}{#if store.health.remote.lastCommand} · {W.LAST_COMMAND(new Date(store.health.remote.lastCommand.atUtcMs).toLocaleTimeString(), store.health.remote.lastCommand.text)}{/if}</p>{/if}
   {#if failure}<p class="error">● ! {failure.reason}</p>{/if}
+  {#if ross?.tone === 'error'}<p class="error">● ! {ross.text}</p>{/if}
   <p class="hint">{W.COMPANION_HINT}</p>
   <div class="request-tables"><section>
   <h3>{W.FIRE_TITLE}</h3><p class="hint">{W.FIRE_HELP}</p>
@@ -70,8 +71,9 @@
       <label>{W.ACCESS_TOKEN}<input type="password" autocomplete="off" value={typeof doc.server.accessToken === 'string' ? doc.server.accessToken : ''} oninput={(e) => server({ accessToken: e.currentTarget.value || null })} /><button type="button" onclick={() => server({ accessToken: generateToken() })}>{W.TOKEN_GENERATE}</button>{#if typeof doc.server.accessToken === 'string'}<button type="button" onclick={() => copy(doc.server.accessToken as string)}>{W.TOKEN_COPY}</button>{/if}</label>
       <p class="hint">{tokenStateLine(doc.server.accessToken)}</p>{#if errorAt(errors, '/server/accessToken')}<p class="error">{errorAt(errors, '/server/accessToken')}</p>{/if}
       <h3>{W.CONTROL_TITLE}</h3><label><input type="checkbox" checked={doc.rosstalk.enabled} onchange={(e) => rosstalk({ enabled: e.currentTarget.checked })} />{W.ROSSTALK_LABEL}<span class="hint">{W.ROSSTALK_SUB}</span></label>
-      <label>{W.ROSSTALK_PORT}<input type="number" min="1024" max="65535" value={doc.rosstalk.port} oninput={(e) => rosstalk({ port: Number(e.currentTarget.value) })} /></label>{#if errorAt(errors, '/rosstalk/port')}<p class="error">{errorAt(errors, '/rosstalk/port')}</p>{/if}
-      <p class="hint">{W.ROSSTALK_HELP}</p><p class="hint">{W.ROSSTALK_SAME_SCOPE}</p>{#if ross}<p class={ross.tone}>{ross.text}</p>{/if}
+      <label>{W.ROSSTALK_PORT}<input data-testid="rosstalk-port" type="number" min="1024" max="65535" value={doc.rosstalk.port} oninput={(e) => rosstalk({ port: Number(e.currentTarget.value) })} /></label>{#if errorAt(errors, '/rosstalk/port')}<p class="error">{errorAt(errors, '/rosstalk/port')}</p>{/if}
+      {#if ross?.tone === 'error' && ross.suggested !== null}<div class="actions"><p class="error">● ! {ross.text}</p><button type="button" onclick={() => rosstalk({ port: ross!.suggested! })}>{W.PORT_IN_USE_USE(ross.suggested)}</button><button type="button" onclick={() => document.querySelector<HTMLInputElement>('[data-testid=rosstalk-port]')?.focus()}>{W.PORT_IN_USE_CHOOSE}</button><span class="hint">{W.PORT_CHOOSE_HINT}</span></div>{/if}
+      <p class="hint">{W.ROSSTALK_HELP}</p><p class="hint">{W.ROSSTALK_SAME_SCOPE}</p>{#if ross && ross.tone !== 'error'}<p class={ross.tone}>{ross.text}</p>{/if}
     </div>
   </Disclosure>
   <div class="section-block fields">

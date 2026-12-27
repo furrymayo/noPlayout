@@ -7,6 +7,7 @@ mod gate;
 mod import_logging;
 mod library_add;
 mod links;
+mod m6_ports;
 mod monitor_access;
 mod ograf;
 mod openapi;
