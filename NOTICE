@@ -43,3 +43,12 @@ Test fixtures
 
   fixtures/oes/reference/: from unc-virtual-score-server, Copyright (c) 2023 furrymayo, MIT
   licence (fixtures/oes/reference/LICENSE-MIT).
+
+macOS application distribution (M6-Mac)
+  The application's Contents/Resources/licenses/ directory includes this NOTICE and LICENSE,
+  Chromium's CREDITS.html from the exported CEF distribution, the CEF BSD copyright notice,
+  jpeg-encoder's IJG/MIT/Apache texts, OGraf's MIT licence and the Barlow, Inter and JetBrains
+  Mono OFL texts. This software is based in part on the work of the Independent JPEG Group.
+  NDI is separately installed, not bundled; the scoped NDI flow-down notice is
+  packaging/macos/NDI-TERMS.txt (also included in that licenses directory). It does not change
+  the Apache-2.0 licence of noPlayout's source. Public-release licence review remains required.

@@ -1,0 +1,33 @@
+NDI(R): separately installed runtime terms
+
+noPlayout is Apache-2.0 software. It does not redistribute the NDI SDK, NDI
+runtime, NDI Tools or NDI documentation. Install the runtime from NDI and accept
+NDI's licence directly: https://ndi.link/NDIRedistV6Apple
+NDI information and current terms: https://ndi.video/
+NDI(R) is a registered trademark of Vizrt NDI AB.
+
+These flow-down terms apply only to the separately installed NDI SDK/runtime
+and NDI products and protocols, NOT to noPlayout's Apache-2.0 source code or
+other independently licensed components:
+
+- Do not modify, reverse engineer, decompile or disassemble the NDI SDK or NDI
+  products, or reverse engineer protocols used by the SDK, except to the extent
+  applicable law expressly permits despite this restriction.
+- Do not circumvent technical limitations in the SDK/NDI products or remove,
+  alter or obscure NDI proprietary rights, copyright or trademark notices.
+- NDI and its licensors provide the NDI components AS IS and disclaim all
+  warranties, express or implied, including merchantability, fitness for a
+  particular purpose and non-infringement. To the extent permitted by law, NDI
+  and its licensors exclude liability for damages arising from their use.
+- Comply with applicable United States export laws and regulations.
+- Third-party developers building products that use the NDI SDK must comply
+  with the NDI SDK licence and carry its required terms into their products.
+- Preserve the NDI copyright notices in the separately installed runtime.
+  NDI, Inc. is identified as copyright owner in the SDK's flow-down clause;
+  the current vendor notices accompany the runtime you install.
+
+This is noPlayout's scoped flow-down notice, not a copy of the SDK EULA, not
+permission to redistribute NDI, and not a substitute for NDI's current terms.
+Public release remains subject to the NDI EULA/branding recheck in PLAN.md
+and legal approval of these terms. The ad-hoc first-air packaging pipeline
+does not enable public release, signing credentials or notarization.

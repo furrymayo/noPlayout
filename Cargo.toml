@@ -48,8 +48,8 @@ export-cef-dir = { version = "=156.7.0" }
 grafton-ndi = { version = "=3.0.0", default-features = false }
 
 # App shell
-tauri = { version = "=2.12.7" }
-tauri-build = { version = "=2.7.6" }
+tauri = { version = "=2.13.1" }
+tauri-build = { version = "=2.8.1" }
 tauri-plugin-single-instance = { version = "=2.5.5" }
 
 # HTTP / API (engine)

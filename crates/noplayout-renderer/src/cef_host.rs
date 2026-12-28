@@ -226,6 +226,30 @@ pub fn parse_extra_switches(s: &str) -> Vec<(String, Option<String>)> {
 }
 
 #[cfg(target_os = "macos")]
+fn mac_bundle_paths(exe: &Path) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    let macos = exe.parent().ok_or("renderer executable has no parent")?;
+    let contents = macos
+        .parent()
+        .ok_or("renderer executable has no Contents directory")?;
+    let app = contents
+        .parent()
+        .ok_or("renderer executable has no app bundle")?;
+    if !exe.is_absolute()
+        || !macos.ends_with("MacOS")
+        || !contents.ends_with("Contents")
+        || app.extension().is_none_or(|e| e != "app")
+    {
+        return Err("macOS renderer must run from an absolute .app/Contents/MacOS path".into());
+    }
+    // CEF's defaults point at the OUTERMOST app (the Tauri shell in a product bundle).
+    // Use the renderer's own bundle for helper discovery and framework resources (R6).
+    Ok((
+        app.to_path_buf(),
+        app.join("Contents/Frameworks/Chromium Embedded Framework.framework"),
+    ))
+}
+
+#[cfg(target_os = "macos")]
 fn load_framework(helper: bool) -> Result<library_loader::LibraryLoader, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find own executable: {e}"))?;
     // LibraryLoader panics if the framework path does not exist; check first so an unbundled
@@ -345,6 +369,16 @@ impl Cef {
             root_cache_path: CefString::from(cache.to_string_lossy().as_ref()),
             log_severity: LogSeverity::WARNING,
             ..Default::default()
+        };
+        #[cfg(target_os = "macos")]
+        let settings = {
+            let mut settings = settings;
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("cannot find renderer executable: {e}"))?;
+            let (app, framework) = mac_bundle_paths(&exe)?;
+            settings.main_bundle_path = CefString::from(app.to_string_lossy().as_ref());
+            settings.framework_dir_path = CefString::from(framework.to_string_lossy().as_ref());
+            settings
         };
         if initialize(
             Some(args.as_main_args()),
@@ -792,6 +826,24 @@ impl RendererClientBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn cef_paths_use_the_inner_renderer_bundle_not_the_outer_tauri_app() {
+        for app in [
+            "/Applications/noPlayout.app/Contents/Frameworks/noplayout-renderer.app",
+            "/scratch/noplayout-renderer.app",
+        ] {
+            let exe = Path::new(app).join("Contents/MacOS/noplayout-renderer");
+            let (actual_app, framework) = mac_bundle_paths(&exe).unwrap();
+            assert_eq!(actual_app, Path::new(app));
+            assert_eq!(
+                framework,
+                Path::new(app).join("Contents/Frameworks/Chromium Embedded Framework.framework")
+            );
+        }
+        assert!(mac_bundle_paths(Path::new("bin/noplayout-renderer")).is_err());
+    }
 
     /// ADR 0113 (D-049): the pin always comes with main-thread animations, and pin off adds
     /// nothing, so the unpinned path is byte-for-byte what S7a/S7b passed at pin 0.
