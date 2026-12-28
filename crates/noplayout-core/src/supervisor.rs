@@ -312,7 +312,28 @@ struct Output {
     handle: ChildHandle,
     events: Option<mpsc::UnboundedReceiver<Event>>,
     since: Instant,
+    /// Latest successful ConfigureOutput send while one is unanswered (K6 G2a grace).
     configure_sent: Option<Instant>,
+    /// ConfigureOutput messages sent and not yet answered by an `OutputConfigured`. The
+    /// output's control thread runs them in order, so one can queue behind another.
+    configure_inflight: u32,
+}
+
+impl Output {
+    /// A ConfigureOutput was sent: grace runs from now, capped at CONFIGURE_PONG_DEADLINE.
+    fn note_configure_sent(&mut self) {
+        self.configure_inflight = self.configure_inflight.saturating_add(1);
+        self.configure_sent = Some(Instant::now());
+    }
+
+    /// An `OutputConfigured` (ack or nack) arrived: grace ends once every sent configure
+    /// has been answered.
+    fn note_configure_answered(&mut self) {
+        self.configure_inflight = self.configure_inflight.saturating_sub(1);
+        if self.configure_inflight == 0 {
+            self.configure_sent = None;
+        }
+    }
 }
 
 struct Renderer {
@@ -530,6 +551,7 @@ impl Supervisor {
                 handle,
                 since: Instant::now(),
                 configure_sent: None,
+                configure_inflight: 0,
             }),
             output_generation: 0,
             output_recycles: VecDeque::new(),
@@ -685,7 +707,7 @@ impl Supervisor {
         }
         self.config_ack = Some((config, tx));
         if let Some(out) = &mut self.output {
-            out.configure_sent = Some(Instant::now());
+            out.note_configure_sent();
         }
         let timeout = tokio::time::sleep(Duration::from_secs(5));
         tokio::pin!(timeout);
@@ -755,9 +777,10 @@ impl Supervisor {
 
     /// `Down::ConfigureOutput` (M2-D2): after the output's `Hello` and after every respawn.
     async fn configure_output(&mut self) {
-        if let Some(out) = &mut self.output {
-            crate::outputs::configure(&out.handle, &self.env.output_config).await;
-            out.configure_sent = Some(Instant::now());
+        if let Some(out) = &mut self.output
+            && crate::outputs::configure(&out.handle, &self.env.output_config).await
+        {
+            out.note_configure_sent();
         }
     }
 
@@ -957,7 +980,7 @@ impl Supervisor {
         match ev {
             Event::OutputConfigured { config, ok, why } => {
                 if let Some(out) = &mut self.output {
-                    out.configure_sent = None;
+                    out.note_configure_answered();
                 }
                 if self
                     .config_ack
@@ -1573,6 +1596,7 @@ impl Supervisor {
             handle,
             since: Instant::now(),
             configure_sent: None,
+            configure_inflight: 0,
         });
         self.configure_output().await;
         if let Some(a) = &self.active {

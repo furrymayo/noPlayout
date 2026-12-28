@@ -48,6 +48,33 @@ async fn t4_slow_configure_startup_live_and_respawn_remain_configured() {
     assert_eq!(configured, vec![spec]);
 }
 
+/// F1 (review t_f6adc13b): a live Apply sent while the startup configure still runs queues
+/// behind it on the output's serial control thread. The startup ack must not end the grace
+/// of the live configure still in flight.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t8_live_apply_queued_behind_startup_configure_keeps_grace() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let mut spec = r.spec("1");
+    spec.output.ndi.as_mut().unwrap().name = "K6-SLEEP-900".into();
+    r.manager.add(spec.clone()).await.unwrap();
+    // No settle sleep: the startup 900 ms configure is still on the output control thread.
+    spec.output.monitor.quality = 70;
+    let live = r.manager.reconfigure_output(spec.clone()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let restarts = output_restarts(&r);
+    r.stop().await;
+    println!("T8 queued live Apply: {live:?}, output restarts {restarts}");
+    assert!(
+        live.is_ok(),
+        "live configure queued behind startup: {live:?}"
+    );
+    assert_eq!(
+        restarts, 0,
+        "configure queued behind the startup configure lost its grace"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t5_fake_three_second_configure_is_recycled() {
     let _fork = crate::FORK_GUARD.write().await;

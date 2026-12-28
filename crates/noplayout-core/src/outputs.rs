@@ -94,15 +94,17 @@ pub fn output_config(channel: &str, env: impl Fn(&str) -> Option<String>) -> Out
 }
 
 /// Send `Down::ConfigureOutput` (idempotent; M2-D2). Called after the output's `Hello` and after
-/// every respawn.
-pub async fn configure(output: &crate::children::ChildHandle, config: &OutputConfig) {
+/// every respawn. Returns whether the message was sent.
+pub async fn configure(output: &crate::children::ChildHandle, config: &OutputConfig) -> bool {
     if let Err(e) = output.send(Down::ConfigureOutput(config.clone())).await {
         tracing::error!("cannot configure the output process: {e}");
+        false
     } else {
         tracing::info!(
             ndi = ?config.ndi.as_ref().map(|n| (&n.name, n.layout, n.fill_type)),
             "output configured"
         );
+        true
     }
 }
 
