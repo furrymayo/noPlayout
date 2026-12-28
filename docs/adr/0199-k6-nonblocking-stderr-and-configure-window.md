@@ -45,16 +45,26 @@ Fatal/early-return diagnostics and pre-loop option/priority errors stay synchron
 
 ### G2a: configure grace is per output incarnation and bounded from send
 
-The output state records `configure_sent: Option<Instant>` at both configure send
-sites: startup/after every respawn, and the live reconfigure/rollback wait path.
-OutputConfigured from that output clears the marker for either ack or nack. The
-existing correlated acknowledgement check remains separate and unchanged. A new
-output incarnation starts without a marker.
+The output state records `configure_sent: Option<Instant>` and an in-flight count
+`configure_inflight` at both configure send sites: startup/after every respawn, and
+the live reconfigure/rollback wait path. Only a successful ConfigureOutput send
+counts: it increments the count and moves the marker to that send's time, so the
+marker always holds the latest send. A failed send marks nothing. Each
+OutputConfigured from that output (ack or nack) decrements the count, saturating
+at zero, and the marker is cleared only when every sent configure has been
+answered. The output's control thread runs configures in order, so a live Apply
+sent during a still-running startup or respawn configure queues behind it; the
+earlier configure's acknowledgement must not end the later one's grace (review
+t_f6adc13b, F1). The existing correlated acknowledgement check remains separate
+and unchanged. A new output incarnation starts with no marker and a zero count.
 
 For K6 only, while the marker is present and its age is at most 2500 ms, the Pong
 silence deadline is 2500 ms: output `REBUILD_DRAIN` (1500 ms) + 1000 ms. A source
 contract test detects drift between those constants. Past 2500 ms since send,
-normal 500 ms K6 applies even if OutputConfigured never arrives. The fresh-output
+normal 500 ms K6 applies even if OutputConfigured never arrives. The cap runs from
+the latest send whatever the in-flight count: queued configures do not add to it,
+and a lost acknowledgement (a count that never reaches zero) cannot extend grace
+past 2500 ms after the latest send. The fresh-output
 500 ms age gate stays in place. A continuously hung configure is therefore caught
 with Pong age greater than 2.5 s, by the next 100 ms supervisor tick (normally no
 later than 2.6 s); scheduler lateness is not a guarantee of a strict wall-clock bound.
@@ -85,7 +95,14 @@ output hanging 3000 ms under fault-inject. Only that real-process observation ha
 a stated 2.9 s scheduler/IPC tolerance; the deterministic policy has no tolerance.
 T6 checks 499/501 ms normal boundaries, ack clearing, and missing-ack absolute
 expiry after a late last Pong. T7 keeps renderer K4 at its 500 ms rule while an
-output configure is in flight. Product mutations M1–M8 each make a regression RED.
+output configure is in flight. T8 sends a live Apply straight after `add`, while
+the startup 900 ms configure still runs, and asserts the Apply succeeds with no
+output restart. State tests assert that a failed startup/respawn send opens no
+grace and adds no count, and that grace ends only when every sent configure is
+answered (ack or nack, no underflow). Product mutations M1–M11 each make a
+regression RED: M9 (clear the marker on any OutputConfigured) turns T8 RED; M10
+(drop the 2.5 s cap, keeping the count) turns T6's missing-ack test RED; M11 (mark
+on a failed startup/respawn send) turns the failed-send state test RED.
 
 ## Consequences and limits
 
