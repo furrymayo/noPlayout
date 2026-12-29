@@ -174,7 +174,10 @@ impl NdiSink {
         self.last_poll = Some(Instant::now());
         match self.sender.connection_count() {
             Ok(n) => self.stats.receivers.store(n, Ordering::Relaxed),
-            Err(e) => eprintln!("noplayout-output: {} connection_count: {e}", self.cfg.name),
+            Err(e) => noplayout_proto::stderr_line!(
+                "noplayout-output: {} connection_count: {e}",
+                self.cfg.name
+            ),
         }
     }
 }
@@ -297,13 +300,13 @@ impl NdiState {
         match self.api.detect() {
             Ok(rt) => {
                 let version = rt.version();
-                eprintln!("noplayout-output: NDI runtime {version}");
+                noplayout_proto::stderr_line!("noplayout-output: NDI runtime {version}");
                 self.runtime = Some(rt);
                 self.missing = None;
                 Event::NdiRuntime(NdiRuntime::Found { version })
             }
             Err(m) => {
-                eprintln!("noplayout-output: {m}");
+                noplayout_proto::stderr_line!("noplayout-output: {m}");
                 self.runtime = None;
                 self.missing = Some(m.clone());
                 Event::NdiRuntime(NdiRuntime::Missing {
@@ -328,7 +331,7 @@ impl NdiState {
         let live = self.ndi_lanes.len();
         let configured = self.config.as_ref().map_or(0, |c| c.senders().len());
         if had_runtime && self.runtime.is_some() && live == configured {
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-output: check again: runtime present, {live} of {configured} configured NDI sender(s) running, senders kept"
             );
             return vec![ev];
@@ -380,7 +383,7 @@ impl NdiState {
             }
         }
         if !joins.is_empty() {
-            eprintln!(
+            noplayout_proto::stderr_line!(
                 "noplayout-output: {} NDI sender thread(s) still running after {:?}; reaping in the background",
                 joins.len(),
                 REBUILD_DRAIN
@@ -402,7 +405,7 @@ impl NdiState {
             {
                 // The counter deliberately stays nonzero: dropping JoinHandles is not
                 // proof the SDK senders exited. K5/K6 must recycle this process.
-                eprintln!("noplayout-output: cannot start sender reaper: {e}");
+                noplayout_proto::stderr_line!("noplayout-output: cannot start sender reaper: {e}");
             }
         }
         let mut reports = Vec::new();
@@ -429,7 +432,7 @@ impl NdiState {
                 let sender = match rt.create_sender(&scfg) {
                     Ok(s) => s,
                     Err(e) => {
-                        eprintln!("noplayout-output: {e}");
+                        noplayout_proto::stderr_line!("noplayout-output: {e}");
                         reports.push(NdiReport {
                             stats: NdiLaneStats::new(&name, kind, Some(e.to_string())),
                             lane: None,
@@ -457,7 +460,9 @@ impl NdiState {
                 match lane.spawn(plane, sink, hook) {
                     Ok(j) => self.joins.push(j),
                     Err(e) => {
-                        eprintln!("noplayout-output: cannot start sender {name}: {e}");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-output: cannot start sender {name}: {e}"
+                        );
                         reports.push(NdiReport {
                             stats: NdiLaneStats::new(&name, kind, Some(e.to_string())),
                             lane: None,
@@ -465,7 +470,9 @@ impl NdiState {
                         continue;
                     }
                 }
-                eprintln!("noplayout-output: NDI sender {name} ({kind:?}) started");
+                noplayout_proto::stderr_line!(
+                    "noplayout-output: NDI sender {name} ({kind:?}) started"
+                );
                 reports.push(NdiReport {
                     stats,
                     lane: Some(lane.clone()),

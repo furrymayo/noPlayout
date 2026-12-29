@@ -277,6 +277,44 @@ impl ChildHandle {
     }
 }
 
+#[cfg(test)]
+impl ChildHandle {
+    /// An output handle with no process behind it, for supervisor state tests. `connected`:
+    /// the returned keeper buffers up to 8 commands, so sends succeed; otherwise every send
+    /// fails, as for a child whose control task has stopped.
+    pub(crate) fn detached_output(connected: bool) -> (Self, Box<dyn std::any::Any + Send>) {
+        let (cmd, rx) = mpsc::channel(8);
+        let keeper: Box<dyn std::any::Any + Send> = if connected {
+            Box::new(rx)
+        } else {
+            drop(rx);
+            Box::new(())
+        };
+        let (_exit_tx, exited) = tokio::sync::watch::channel(false);
+        let handle = ChildHandle {
+            kind: Kind::Output,
+            pid: None,
+            hello: Hello::Output(proto::OutputHello {
+                proto: proto::PROTO_VERSION,
+                version: "test".into(),
+                pid: 0,
+                token: String::new(),
+                epoch: proto::Epoch {
+                    mono_ns: noplayout_frames::clock::mono_ns(),
+                    utc_100ns: 0,
+                },
+            }),
+            hello_after: Duration::ZERO,
+            cmd,
+            events: std::sync::Mutex::new(None),
+            exited,
+            last_pong: Arc::new(AtomicU64::new(noplayout_frames::clock::mono_ns())),
+            ui_latency_us: Arc::new(AtomicU64::new(0)),
+        };
+        (handle, keeper)
+    }
+}
+
 /// Default executable for `kind`: the environment override, else next to the running binary.
 /// On macOS the renderer lives in its dev bundle (`noplayout-renderer.app`, made by
 /// `cargo xtask bundle`), because CEF must run from inside an app bundle there.

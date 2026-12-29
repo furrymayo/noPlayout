@@ -23,5 +23,7 @@ workspace = true
 fault-inject = []
 
 [dev-dependencies]
+noplayout-core.workspace = true
+tokio.workspace = true
 noplayout-oracle.workspace = true
 noplayout-ndi = { workspace = true, features = ["fake"] }

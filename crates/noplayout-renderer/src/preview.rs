@@ -200,7 +200,9 @@ pub fn start_monitor(
                         rx_shared.credits.fetch_add(n, Ordering::AcqRel);
                     }
                     Err(e) => {
-                        eprintln!("noplayout-renderer: preview monitor socket closed ({e})");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-renderer: preview monitor socket closed ({e})"
+                        );
                         rx_shared.connected.store(false, Ordering::Relaxed);
                         return;
                     }
@@ -240,7 +242,7 @@ fn run_monitor(
         let jpeg = match mon.encode_opaque(&slot.pixels, slot.width, slot.height) {
             Ok(j) => j.to_vec(),
             Err(e) => {
-                eprintln!("noplayout-renderer: preview monitor encode: {e}");
+                noplayout_proto::stderr_line!("noplayout-renderer: preview monitor encode: {e}");
                 shared.skipped.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -252,7 +254,9 @@ fn run_monitor(
             jpeg,
         });
         if let Err(e) = proto::write_frame(&mut tx, &frame) {
-            eprintln!("noplayout-renderer: preview monitor send failed ({e}); preview monitor off");
+            noplayout_proto::stderr_line!(
+                "noplayout-renderer: preview monitor send failed ({e}); preview monitor off"
+            );
             shared.connected.store(false, Ordering::Relaxed);
             return;
         }
@@ -345,7 +349,9 @@ impl Preview {
             std::thread::sleep(Duration::from_millis(5));
         }
         if !self.is_closed() {
-            eprintln!("noplayout-renderer: preview browser did not close within 3 s");
+            noplayout_proto::stderr_line!(
+                "noplayout-renderer: preview browser did not close within 3 s"
+            );
         }
     }
 }

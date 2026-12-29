@@ -224,11 +224,11 @@ fn run() -> Result<ExitCode, String> {
             for up in up_rx {
                 let t = std::time::Instant::now();
                 if let Err(e) = proto::write_frame(&mut tx, &up) {
-                    eprintln!("noplayout-output: send failed: {e}");
+                    noplayout_proto::stderr_line!("noplayout-output: send failed: {e}");
                     return;
                 }
                 if t.elapsed() >= SLOW_IO_LOG {
-                    eprintln!(
+                    noplayout_proto::stderr_line!(
                         "noplayout-output: a write to the engine took {} ms",
                         t.elapsed().as_millis()
                     );
@@ -245,7 +245,7 @@ fn run() -> Result<ExitCode, String> {
             epoch: ep,
         })))
         .map_err(|_| "control writer stopped".to_owned())?;
-    eprintln!("noplayout-output: channel {channel} connected");
+    noplayout_proto::stderr_line!("noplayout-output: channel {channel} connected");
 
     let mut sinks: Vec<(Plane, Box<dyn FrameSink>)> = Vec::new();
     let dump = opts.dump.as_ref().map(|d| match opts.generation {
@@ -291,7 +291,7 @@ fn run() -> Result<ExitCode, String> {
             u0_100ns: ep.utc_100ns,
             frames: opts.frames,
             start_after: opts.start_after.clone(),
-            fault,
+            fault: fault.filter(|f| !matches!(f.kind, fault::Kind::ConfigureSleep(_))),
             clock: Arc::new(pacer::RealClock),
         },
         sinks,
@@ -303,10 +303,12 @@ fn run() -> Result<ExitCode, String> {
     match &monitor_name {
         Some(mn) => {
             if let Err(e) = tap::start_client(pacer.tap.clone(), mn, token, pacer.stats.clone()) {
-                eprintln!("noplayout-output: monitor socket {mn}: {e}; no monitor frames");
+                noplayout_proto::stderr_line!(
+                    "noplayout-output: monitor socket {mn}: {e}; no monitor frames"
+                );
             }
         }
-        None => eprintln!(
+        None => noplayout_proto::stderr_line!(
             "noplayout-output: {} not set; no monitor frames",
             proto::ENV_MONITOR_NAME
         ),
@@ -320,7 +322,7 @@ fn run() -> Result<ExitCode, String> {
     // for the missing-runtime path; never set by the product).
     let grafton = noplayout_ndi::Grafton::from_env();
     if grafton.is_explicit() {
-        eprintln!(
+        noplayout_proto::stderr_line!(
             "noplayout-output: NDI detection pinned by {} (test facility, ADR 0112)",
             noplayout_ndi::Grafton::ENV_LIBRARY
         );
@@ -344,7 +346,7 @@ fn run() -> Result<ExitCode, String> {
                 // The engine pings every 100 ms: a long gap is the engine, the socket or this
                 // host stalling, not the pacer (CI diagnosis of K6).
                 if last_ping.elapsed() >= SLOW_IO_LOG * 2 {
-                    eprintln!(
+                    noplayout_proto::stderr_line!(
                         "noplayout-output: no Ping for {} ms (seq {seq})",
                         last_ping.elapsed().as_millis()
                     );
@@ -372,9 +374,10 @@ fn run() -> Result<ExitCode, String> {
                 | Down::OpenPreview
                 | Down::ClosePreview,
             ) => {
-                eprintln!("noplayout-output: renderer-only message ignored");
+                noplayout_proto::stderr_line!("noplayout-output: renderer-only message ignored");
             }
             Ok(Down::ConfigureOutput(cfg)) => {
+                fault::before_configure(fault);
                 for ev in configure_output(&mut ndi, &pacer.tap, cfg) {
                     let _ = ev_tx.send(ev);
                 }
@@ -385,11 +388,11 @@ fn run() -> Result<ExitCode, String> {
                 }
             }
             Ok(Down::Shutdown) => {
-                eprintln!("noplayout-output: channel {channel} shutting down");
+                noplayout_proto::stderr_line!("noplayout-output: channel {channel} shutting down");
                 break ExitCode::SUCCESS;
             }
             Err(e) => {
-                eprintln!(
+                noplayout_proto::stderr_line!(
                     "noplayout-output: control socket closed ({e}); exiting in {} s",
                     ORPHAN_GRACE.as_secs()
                 );

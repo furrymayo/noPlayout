@@ -127,7 +127,9 @@ pub fn start_client(
                         rx_credits.fetch_add(n, Ordering::AcqRel);
                     }
                     Err(e) => {
-                        eprintln!("noplayout-output: monitor socket closed ({e})");
+                        noplayout_proto::stderr_line!(
+                            "noplayout-output: monitor socket closed ({e})"
+                        );
                         rx_slot.enabled.store(false, Ordering::Relaxed);
                         return;
                     }
@@ -175,7 +177,7 @@ fn run(slot: &TapSlot, stream: &Stream, credits: &AtomicU32, stats: &Stats) {
         let jpeg = match mon.encode_planes(&planes, snap.width, snap.height) {
             Ok(j) => j.to_vec(),
             Err(e) => {
-                eprintln!("noplayout-output: monitor encode: {e}");
+                noplayout_proto::stderr_line!("noplayout-output: monitor encode: {e}");
                 stats.monitor_dropped.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -187,7 +189,9 @@ fn run(slot: &TapSlot, stream: &Stream, credits: &AtomicU32, stats: &Stats) {
             jpeg,
         });
         if let Err(e) = proto::write_frame(&mut tx, &frame) {
-            eprintln!("noplayout-output: monitor send failed ({e}); monitor off");
+            noplayout_proto::stderr_line!(
+                "noplayout-output: monitor send failed ({e}); monitor off"
+            );
             slot.enabled.store(false, Ordering::Relaxed);
             stats.monitor_dropped.fetch_add(1, Ordering::Relaxed);
             continue;

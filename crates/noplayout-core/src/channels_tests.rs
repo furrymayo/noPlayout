@@ -6,6 +6,8 @@ mod contract_tests;
 mod error_tests;
 #[path = "channels_failure_tests.rs"]
 mod failure_tests;
+#[path = "channels_k6_tests.rs"]
+mod k6_tests;
 #[path = "channels_launch_tests.rs"]
 mod launch_tests;
 #[path = "channels_preview_tests.rs"]
@@ -394,6 +396,7 @@ fn fake_child_process() {
             token,
         })
     };
+    let hello_at = noplayout_frames::clock::mono_ns();
     proto::write_frame(&mut stream, &Up::Hello(hello)).unwrap();
     fn record(log: &mut fs::File, value: serde_json::Value) {
         // One append write per record: output and both renderer processes share this file.
@@ -416,7 +419,18 @@ fn fake_child_process() {
     // `fake-pages` marker (ADR 0124 tests): run the pages a real renderer would.
     let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
     let root = log_path.parent().unwrap().to_path_buf();
+    if root.join("k6-record-hello").exists() {
+        fs::write(
+            root.join(format!("pong-origin-{pid}.txt")),
+            hello_at.to_string(),
+        )
+        .unwrap();
+    }
     let pages = root.join("fake-pages").exists();
+    // `pong-paint-seq` (T1's causal oracle): every Pong carries the seq of the Ping it
+    // answers as `last_paint_seq`. The engine stores a renderer's value in its health only
+    // when it processes that Pong, so the published number counts completed round trips.
+    let echo_seq = root.join("pong-paint-seq").exists();
     // Opt-in receipt evidence for the configure-timeout test, never events.jsonl.
     let mut ping_log = root.join("ping-log").exists().then(|| {
         fs::OpenOptions::new()
@@ -450,11 +464,14 @@ fn fake_child_process() {
                     log.write_all(format!("{}\n", noplayout_frames::clock::mono_ns()).as_bytes())
                         .unwrap();
                 }
+                if root.join(format!("k6-silent-{role}")).exists() {
+                    continue;
+                }
                 proto::write_frame(
                     &mut stream,
                     &Up::Pong(proto::Pong {
                         seq,
-                        last_paint_seq: 0,
+                        last_paint_seq: if echo_seq { seq } else { 0 },
                         ui_latency_us: 0,
                     }),
                 )
@@ -470,6 +487,15 @@ fn fake_child_process() {
                     proto::write_frame(&mut stream, &ack).unwrap();
                 }
                 let name = config.ndi.as_ref().map(|n| n.name.as_str()).unwrap_or("");
+                // K6 regressions deliberately block the same control thread as a real
+                // ConfigureOutput, rather than delaying just the ack as DELAY does.
+                if let Some(ms) = name.strip_prefix("K6-SLEEP-") {
+                    record(
+                        &mut log,
+                        serde_json::json!({"pid":pid,"configureSleepNs":noplayout_frames::clock::mono_ns()}),
+                    );
+                    std::thread::sleep(Duration::from_millis(ms.parse().unwrap()));
+                }
                 if name == "TIMEOUT" {
                     continue;
                 }

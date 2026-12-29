@@ -13,6 +13,8 @@
 //! renderer with this engine) fails at `Hello` with the plain mismatch error, never as a decode
 //! error later.
 
+pub mod stderr;
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::{Read, Write};
