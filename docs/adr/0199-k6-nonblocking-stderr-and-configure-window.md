@@ -83,11 +83,30 @@ the IPC wire shape/version are unchanged.
 
 ## Verification
 
-T1 uses the real engine child-heartbeat task and a fake child answering every
-Ping under a 600 ms-per-write injected stderr sink for at least three seconds.
+T1 uses the real engine child-heartbeat tasks, the real supervisor and real fake
+child processes over real IPC. Its injected stderr sink acknowledges its first
+write (`entered`) and then blocks every write on a release latch rather than a
+sleep. Once the sink has entered, the test holds it for a 3 s window and checks
+at the window's end that the sink is still held with no write completed. Over
+that window it requires counts of progress, not wall-clock gaps: at least 10
+engine-runtime log calls returned and passed the stderr layer, at least 10 Ping
+receipts in the real output child and at least 10 renderer Ping→Pong round trips
+processed by the engine, against a nominal 30 at the 100 ms heartbeat. It also
+requires zero K4/K6 records and zero output restarts under the unchanged product
+deadlines. A drop guard and a watchdog always open the latch; a watchdog release
+fails the test. A synchronous-stderr mutant (writer called on the producing
+thread) and the pre-G0 base both fail T1 on that progress assertion, and the
+result is the same with the test process itself SIGSTOPped for 300 ms mid-window:
+the head stays green and the mutant stays red. The largest gap between output
+Ping receipts is printed as a non-gating diagnostic, because it includes host
+scheduling, IPC and receipt I/O. T9 proves the heartbeat cadence policy under
+paused Tokio time, with the real heartbeat task and a real fake child: one Ping
+at launch, none before 100 ms of runtime time, one per 100 ms, and a single late
+Ping after a 1050 ms stall with the next one 100 ms after it (no backlog burst,
+no grid realignment). Burst, Skip and 50 ms interval mutants each make T9 RED.
 T2 drives the real output's control loop against pipe-backed stderr drained by a
-600 ms sink, with enough runtime logs per round to force backpressure. Both
-assert Ping intervals below 200 ms; their synchronous controls fail.
+600 ms sink, with enough runtime logs per round to force backpressure, and
+asserts Ping intervals below 200 ms; its synchronous control fails.
 T3 proves producer bounded time, exact queue overflow, accepted-line order and
 one aggregate indication. T4 covers a blocking 900 ms configure at startup, live
 and post-respawn. T5 proves exact 2499/2501/2600 ms policy boundaries and a real

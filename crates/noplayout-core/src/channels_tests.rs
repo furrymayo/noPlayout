@@ -427,6 +427,10 @@ fn fake_child_process() {
         .unwrap();
     }
     let pages = root.join("fake-pages").exists();
+    // `pong-paint-seq` (T1's causal oracle): every Pong carries the seq of the Ping it
+    // answers as `last_paint_seq`. The engine stores a renderer's value in its health only
+    // when it processes that Pong, so the published number counts completed round trips.
+    let echo_seq = root.join("pong-paint-seq").exists();
     // Opt-in receipt evidence for the configure-timeout test, never events.jsonl.
     let mut ping_log = root.join("ping-log").exists().then(|| {
         fs::OpenOptions::new()
@@ -467,7 +471,7 @@ fn fake_child_process() {
                     &mut stream,
                     &Up::Pong(proto::Pong {
                         seq,
-                        last_paint_seq: 0,
+                        last_paint_seq: if echo_seq { seq } else { 0 },
                         ui_latency_us: 0,
                     }),
                 )
